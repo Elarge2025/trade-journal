@@ -291,6 +291,16 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
 .lead-add{margin-top:12px}
 .lead-txt{display:grid;grid-template-columns:1fr 1fr;gap:8px}.lead-txt .lt-learn{grid-column:1/-1}@media (max-width:700px){.lead-txt{grid-template-columns:1fr}}
 @media (max-width:560px){.lead-meta{grid-template-columns:1fr 1fr}.lead-meta .f:first-child{grid-column:1/-1}}
+.flow-wrap{max-width:820px;margin:0 auto}
+.flow-ref{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:13px;margin:4px 0 12px}
+.flow-body{all:unset;box-sizing:border-box;display:block;width:100%;min-height:260px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 20px;font-size:15.5px;line-height:1.75;white-space:pre-wrap;color:var(--fg)}
+.flow-body:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.flow-h{margin:26px 0 10px;font-size:15px}
+.flow-past{display:flex;flex-direction:column;gap:8px}
+.flow-item{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.flow-item:hover{border-color:var(--accent)}.flow-item b{font-size:13px;color:var(--muted)}
+.flow-item span{font-size:14px;line-height:1.6;white-space:pre-wrap;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+@media (max-width:560px){.flow-item{grid-template-columns:1fr;gap:4px}.flow-body{padding:14px}}
 .plan-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.plan-nav .grow{flex:1}.plan-state{font-size:12.5px}
 .plan-cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:999px){.plan-cols{grid-template-columns:1fr}}
@@ -520,6 +530,7 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
     <a href="#log" data-view="log">매매기록</a>
     <a href="#plan" data-view="plan">매매 시나리오</a>
     <a href="#lead" data-view="lead">주도주</a>
+    <a href="#flow" data-view="flow">돈의 흐름</a>
     <a href="#stats" data-view="stats">통계</a>
     <a href="#notes" data-view="notes">오답노트</a>
     <a href="#week" data-view="week">주간 평가</a>
@@ -563,6 +574,8 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
   <section id="view-plan" data-viewpane="plan" hidden></section>
   <!-- 주도주 복기 -->
   <section id="view-lead" data-viewpane="lead" hidden></section>
+  <!-- 돈의 흐름 -->
+  <section id="view-flow" data-viewpane="flow" hidden></section>
   <!-- 주간 평가 -->
   <section id="view-week" data-viewpane="week" hidden></section>
   <!-- 메모 -->
@@ -875,7 +888,7 @@ function setStatus(msg, warn) {
 }
 
 /* ---------- 라우팅 ---------- */
-const VIEWS = ["log","plan","lead","stats","notes","week","memo","sectors","setup"];
+const VIEWS = ["log","plan","lead","flow","stats","notes","week","memo","sectors","setup"];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "log";
   document.querySelectorAll("[data-viewpane]").forEach(p => p.hidden = p.dataset.viewpane !== v);
@@ -2069,6 +2082,43 @@ document.addEventListener("paste", e => {
 });
 window.addEventListener("hashchange", () => { if (location.hash !== "#lead") flushPlan(); });
 
+/* ---------- 돈의 흐름 (그날 plans 문서의 flow 글, 시나리오·주도주와 같은 초안 공유) ---------- */
+function renderFlow(soft) {
+  const box = $("#view-flow"); if (!box) return;
+  if (soft && box.contains(document.activeElement) && document.activeElement.matches("input,textarea")) return;
+  if (!box.dataset.init) { box.dataset.init = "1"; if (!planUi.draft) planUi.date = defaultLeadDate(); }
+  const p = ensurePlanDraft(), date = p.date, saved = planOf(date), wd = "일월화수목금토"[new Date(date + "T00:00:00").getDay()];
+  p.flow = p.flow || "";
+  const m = state.market.get(date), L = usLine(date, "");
+  const mk = k => m?.[k] ? `<span>${k === "kospi" ? "코스피" : "코스닥"} <b class="num ${cls(m[k].chgPct)}">${m[k].chgPct == null ? "–" : spct(m[k].chgPct / 100)}</b></span>` : "";
+  const fl = k => { const f = m?.flow?.[k]; return f ? `<span class="muted">${k === "kospi" ? "코스피" : "코스닥"} 외인 <b class="num ${cls(f.foreign)}">${f.foreign == null ? "–" : signed(Math.round(f.foreign))}</b> · 기관 <b class="num ${cls(f.inst)}">${f.inst == null ? "–" : signed(Math.round(f.inst))}</b>억</span>` : ""; };
+  const past = [...state.plans].filter(x => x.date !== date && (x.flow || "").trim()).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
+  const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)} (${"일월화수목금토"[new Date(d + "T00:00:00").getDay()]})`;
+  box.innerHTML = `
+    ${state.plansMissing ? `<div class="notice warn">Supabase에 plans 표가 아직 없어서 저장할 수 없어요. setup.sql 맨 아래 '매매 시나리오' 부분을 SQL Editor에서 실행해 주세요.</div>` : ""}
+    <div class="flow-wrap">
+      <div class="section-head"><h2 class="grow">돈의 흐름</h2><span class="muted plan-state" id="flow-state">${saved && (saved.flow || "").trim() ? "저장됨" : "아직 안 씀"}</span></div>
+      <div class="plan-nav">
+        <button class="btn sm" type="button" data-fd="-1" aria-label="이전 장">◀</button>
+        <input class="inp" type="date" id="flow-date" value="${esc(date)}" style="width:auto"><b>${esc(wd)}요일</b>
+        <button class="btn sm" type="button" data-fd="1" aria-label="다음 장">▶</button>
+        <button class="btn sm" type="button" id="flow-today">최근 장</button>
+      </div>
+      <div class="flow-ref muted">${mk("kospi")}${mk("kosdaq")}${L ? `<span>전날 나스닥 <b class="num ${cls(L.idx[0]?.pct)}">${L.idx[0]?.pct == null ? "–" : spct(L.idx[0].pct / 100)}</b></span>` : ""}${fl("kospi")}${fl("kosdaq")}</div>
+      <textarea class="flow-body" id="flow-body" placeholder="오늘 돈이 어디로 흘러갔나?&#10;어떤 테마·종목에 거래대금이 몰렸고, 어디서 빠져나갔나. 내일은 어디로 갈 것 같나.">${esc(p.flow)}</textarea>
+      ${past.length ? `<h3 class="flow-h">지난 흐름</h3><div class="flow-past">${past.map(x => `<button type="button" class="flow-item" data-fgo="${esc(x.date)}"><b class="num">${md(x.date)}</b><span>${esc(x.flow.trim())}</span></button>`).join("")}</div>` : ""}
+    </div>`;
+  const body = $("#flow-body"); flowGrow(body);
+  body.oninput = () => { p.flow = body.value; flowGrow(body); queuePlan(); };
+  const go = d => { flushPlan(); planUi.date = d; planUi.draft = null; renderFlow(); window.scrollTo(0, 0); };
+  box.querySelectorAll("[data-fd]").forEach(b => b.onclick = () => { const d = new Date(date + "T00:00:00"); do d.setDate(d.getDate() + +b.dataset.fd); while (d.getDay() === 0 || d.getDay() === 6); go(wkYmd(d)); });
+  $("#flow-date").onchange = e => e.target.value && go(e.target.value);
+  $("#flow-today").onclick = () => go(defaultLeadDate());
+  box.querySelectorAll("[data-fgo]").forEach(b => b.onclick = () => go(b.dataset.fgo));
+}
+function flowGrow(el) { if (!el) return; keepScroll(el, () => { el.style.height = "auto"; el.style.height = Math.max(260, el.scrollHeight + 4) + "px"; }); }
+window.addEventListener("hashchange", () => { if (location.hash !== "#flow") flushPlan(); });
+
 /* ---------- 렌더: 섹터 ---------- */
 const secUi = { sel: (() => { try { return localStorage.getItem("tj-sector") || ""; } catch { return ""; } })(), sub: "news", stock: "", q: "", more: false };
 const liveCache = new Map(); // 종목명 → { data, at }
@@ -2642,20 +2692,20 @@ function planStockCard(s, i, tr) {
     <div class="plan-stock-g">${PLAN_STOCK_FIELDS.filter(([k]) => PLAN_STOCK_MAIN.includes(k) || (s[k] || "").trim()).map(([k, l, ph]) => `<label class="f"><span>${l}</span><textarea class="inp" rows="1" data-psf="${i}|${k}" placeholder="${esc(ph)}">${esc(s[k] || "")}</textarea></label>`).join("")}</div></div>`;
 }
 function queuePlan(now) {
-  const st = { set textContent(v) { ["#plan-state", "#lead-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "저장 중…";
+  const st = { set textContent(v) { ["#plan-state", "#lead-state", "#flow-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "저장 중…";
   clearTimeout(planUi.timer); planUi.timer = setTimeout(() => flushPlan(), now ? 50 : 900);
 }
 async function flushPlan(force) {
   clearTimeout(planUi.timer); planUi.timer = null;
   const p = planUi.draft; if (!p || !session) return;
   const saved = planOf(p.date);
-  const empty = !p.market.trim() && !p.good.trim() && !p.bad.trim() && !p.rules.trim() && !p.after.trim() && !p.stocks.length && !p.photos.length && !p.score && p.maxLoss == null && p.maxTrades == null && !(p.leaders || []).length && !(p.leadTheme || "").trim();
-  if (!saved && empty) { const st = { set textContent(v) { ["#plan-state", "#lead-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "아직 안 씀"; return; }
-  if (!force && saved && JSON.stringify({ ...saved, updatedAt: 0 }) === JSON.stringify({ ...p, updatedAt: 0 })) { const st = { set textContent(v) { ["#plan-state", "#lead-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "저장됨"; return; }
+  const empty = !p.market.trim() && !p.good.trim() && !p.bad.trim() && !p.rules.trim() && !p.after.trim() && !p.stocks.length && !p.photos.length && !p.score && p.maxLoss == null && p.maxTrades == null && !(p.leaders || []).length && !(p.leadTheme || "").trim() && !(p.flow || "").trim();
+  if (!saved && empty) { const st = { set textContent(v) { ["#plan-state", "#lead-state", "#flow-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "아직 안 씀"; return; }
+  if (!force && saved && JSON.stringify({ ...saved, updatedAt: 0 }) === JSON.stringify({ ...p, updatedAt: 0 })) { const st = { set textContent(v) { ["#plan-state", "#lead-state", "#flow-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "저장됨"; return; }
   p.updatedAt = Date.now(); const doc = JSON.parse(JSON.stringify(p)); delete doc.id;
   try { await api.savePlan(p.id, doc); const i = state.plans.findIndex(x => x.id === p.id); if (i >= 0) state.plans[i] = JSON.parse(JSON.stringify(p)); else state.plans.push(JSON.parse(JSON.stringify(p)));
-    const st = { set textContent(v) { ["#plan-state", "#lead-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st && planUi.draft === p) st.textContent = "저장됨 " + new Date().toTimeString().slice(0, 5); }
-  catch (err) { const st = { set textContent(v) { ["#plan-state", "#lead-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "저장 안 됨"; toast(/plans/.test(errMsg(err)) || /relation|exist|find/i.test(err?.message || "") ? "Supabase에 plans 표를 먼저 만들어 주세요 (setup.sql 맨 아래)" : errMsg(err)); }
+    const st = { set textContent(v) { ["#plan-state", "#lead-state", "#flow-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st && planUi.draft === p) st.textContent = "저장됨 " + new Date().toTimeString().slice(0, 5); }
+  catch (err) { const st = { set textContent(v) { ["#plan-state", "#lead-state", "#flow-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "저장 안 됨"; toast(/plans/.test(errMsg(err)) || /relation|exist|find/i.test(err?.message || "") ? "Supabase에 plans 표를 먼저 만들어 주세요 (setup.sql 맨 아래)" : errMsg(err)); }
 }
 async function planFiles(files) {
   const p = planUi.draft; if (!files.length || !p) return;
@@ -3367,7 +3417,7 @@ function render() {
   const n = state.trades.filter(t => !t.missed).length, nm = state.trades.length - n;
   $("#countLabel").textContent = state.loaded ? `매매 ${n}건 기록됨${nm ? ` · 놓친 종목 ${nm}건` : ""}` : "기록을 불러오는 중";
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "log";
-  if (v === "log") renderLog(); if (v === "stats") renderStats(); if (v === "notes") renderNotes(); if (v === "sectors") renderSectors(); if (v === "plan") renderPlanView(true); if (v === "lead") renderLead(true); if (v === "week") renderWeek(true); if (v === "memo") renderMemo(true); if (v === "setup") renderSetup();
+  if (v === "log") renderLog(); if (v === "stats") renderStats(); if (v === "notes") renderNotes(); if (v === "sectors") renderSectors(); if (v === "plan") renderPlanView(true); if (v === "lead") renderLead(true); if (v === "flow") renderFlow(true); if (v === "week") renderWeek(true); if (v === "memo") renderMemo(true); if (v === "setup") renderSetup();
 }
 
 /* ---------- 로그인 · 데이터 연결 ---------- */
