@@ -697,7 +697,7 @@ function applyCfg(c) {
     strategies: Array.isArray(c.strategies) ? c.strategies : [],
     capRule: { small: +(c.capRule?.small) > 0 ? +c.capRule.small : 3000, big: +(c.capRule?.big) > 0 ? +c.capRule.big : 50000 } };
 }
-async function refresh() { try { await api.loadAll(); state.loaded = true; setStatus(""); } catch (e) { setStatus("기록을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.", true); } render(); if (state.loaded) setTimeout(fillMissing, 400); }
+async function refresh() { try { await api.loadAll(); state.loaded = true; await fixDupPlans(); setStatus(""); } catch (e) { setStatus("기록을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.", true); } render(); if (state.loaded) setTimeout(fillMissing, 400); }
 /* ---- 비어 있는 데이터를 stock 함수로 바로 채우기 (GitHub 예약 실행이 밀려도 되게) ---- */
 let fillBusy = false, rerenderT = null;
 const tried = new Set();
@@ -1825,10 +1825,11 @@ function weekStats(wk) {
 }
 function renderWeek(soft) {
   const box = $("#view-week"); if (!box) return;
+  if (!state.loaded) { box.innerHTML = `<div class="empty"><b>기록을 불러오는 중이에요</b></div>`; return; }
   if (soft && box.contains(document.activeElement) && document.activeElement.matches("input,textarea")) return;
   if (!wkUi.week) wkUi.week = defaultWeek();
   const wk = wkUi.week, saved = weekOf(wk), end = addDays(wk, 6);
-  if (!wkUi.draft || wkUi.draft.week !== wk) wkUi.draft = saved ? JSON.parse(JSON.stringify(saved)) : { id: crypto.randomUUID(), week: wk, createdAt: Date.now() };
+  if (!wkUi.draft || wkUi.draft.week !== wk || (saved && wkUi.draft.id !== saved.id)) wkUi.draft = saved ? JSON.parse(JSON.stringify(saved)) : { id: crypto.randomUUID(), week: wk, createdAt: Date.now() };
   const w = wkUi.draft; w.parts = w.parts || {};
   const st = weekStats(wk), S = st.S, prev = weekOf(addDays(wk, -7));
   const hist = [...state.weeks].filter(x => x.week).sort((a, b) => b.week.localeCompare(a.week));
@@ -1916,6 +1917,7 @@ function memoList() {
 }
 function renderMemo(soft) {
   const box = $("#view-memo"); if (!box) return;
+  if (!state.loaded) { box.innerHTML = `<div class="empty"><b>기록을 불러오는 중이에요</b></div>`; return; }
   if (soft && box.contains(document.activeElement) && document.activeElement.matches("input,textarea")) return;
   const list = memoList();
   if (memoUi.sel && !state.memos.some(m => m.id === memoUi.sel) && memoUi.draft?.id !== memoUi.sel) memoUi.sel = "";
@@ -1976,16 +1978,23 @@ window.addEventListener("beforeunload", () => { if (memoUi.timer) flushMemo(); }
 /* ---------- 주도주 복기 (그날 plans 문서의 leaders에 저장, 시나리오와 같은 날짜·같은 초안 공유) ---------- */
 const LEAD_FIELDS = [["why", "왜 주도주였나", "재료·테마, 거래대금이 어떻게 몰렸나, 대장인지 후속주인지"], ["spot", "어디서 매매할 수 있었나", "그 시점에 보이던 정보로. 예: 09:12 전고점 박스 돌파, 1분 대금 120억"], ["learn", "배운 점", "다음에 비슷한 날 무엇을 볼지"]];
 const leadUi = { focus: -1 };
+function adoptDraft(draft, saved, date) {
+  if (!saved) return blankPlan(date);
+  const copy = { ...blankPlan(date), ...JSON.parse(JSON.stringify(saved)) };
+  if (draft && draft.date === date && draft.id !== saved.id) return { ...blankPlan(date), ...mergePlanDocs([{ ...draft, updatedAt: Date.now() }, copy]), id: saved.id };
+  return copy;
+}
 function ensurePlanDraft() {
   if (!planUi.date) planUi.date = defaultLeadDate();
   const saved = planOf(planUi.date);
-  if (!planUi.draft || planUi.draft.date !== planUi.date) planUi.draft = saved ? JSON.parse(JSON.stringify(saved)) : blankPlan(planUi.date);
+  if (!planUi.draft || planUi.draft.date !== planUi.date || (saved && planUi.draft.id !== saved.id)) planUi.draft = adoptDraft(planUi.draft, saved, planUi.date);
   const p = planUi.draft; p.leaders = p.leaders || []; p.leadTheme = p.leadTheme || ""; return p;
 }
 // 장 끝난 뒤 복기하는 탭이라 기본은 '가장 최근 장 마감일'
 function defaultLeadDate() { const kst = new Date(Date.now() + 9 * 3600e3), t = kst.toISOString().slice(0, 10), wd = kst.getUTCDay(); return wd !== 0 && wd !== 6 && kst.getUTCHours() * 60 + kst.getUTCMinutes() >= 15 * 60 + 30 ? t : lastWeekdayBefore(t); }
 function renderLead(soft) {
   const box = $("#view-lead"); if (!box) return;
+  if (!state.loaded) { box.innerHTML = `<div class="empty"><b>기록을 불러오는 중이에요</b></div>`; return; }
   if (soft && box.contains(document.activeElement) && document.activeElement.matches("input,textarea")) return;
   if (!box.dataset.init) { box.dataset.init = "1"; if (!planUi.draft) planUi.date = defaultLeadDate(); }
   const p = ensurePlanDraft(), date = p.date, saved = planOf(date), wd = "일월화수목금토"[new Date(date + "T00:00:00").getDay()];
@@ -2086,6 +2095,7 @@ window.addEventListener("hashchange", () => { if (location.hash !== "#lead") flu
 /* ---------- 돈의 흐름 (그날 plans 문서의 flow 글, 시나리오·주도주와 같은 초안 공유) ---------- */
 function renderFlow(soft) {
   const box = $("#view-flow"); if (!box) return;
+  if (!state.loaded) { box.innerHTML = `<div class="empty"><b>기록을 불러오는 중이에요</b></div>`; return; }
   if (soft && box.contains(document.activeElement) && document.activeElement.matches("input,textarea")) return;
   if (!box.dataset.init) { box.dataset.init = "1"; if (!planUi.draft) planUi.date = defaultLeadDate(); }
   const p = ensurePlanDraft(), date = p.date, saved = planOf(date), wd = "일월화수목금토"[new Date(date + "T00:00:00").getDay()];
@@ -2571,7 +2581,30 @@ const planUi = { sub: "day", date: "", draft: null, timer: null, saving: false }
 // 종목마다 쓰는 건 고른 이유·시나리오 두 칸만 (손절·익절·비중은 장 상황 보고 정함). 아래 넷은 예전에 적어 둔 내용이 있을 때만 보여 줌
 const PLAN_STOCK_MAIN = ["why", "entry"];
 const PLAN_STOCK_FIELDS = [["why", "고른 이유", "재료, 섹터, 주도주인지"], ["entry", "시나리오", "예: 갭 작게 뜨고 전고점 돌파하면 첫 눌림 보기, 아니면 안 함"], ["stop", "손절", "어디서 틀렸다고 본다. 예: 9,800 이탈"], ["target", "익절", "어디서 판다. 예: 절반 +4%, 나머지 분봉 추세 이탈"], ["size", "비중", "얼마나. 예: 1/3씩 최대 900만"], ["no", "이러면 안 한다", "시나리오가 깨지는 조건. 예: 갭 10% 이상, 거래대금 300억 미만"]];
-const planOf = date => state.plans.find(p => p.date === date) || null;
+const planOf = date => state.plans.filter(p => p.date === date).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0] || null;
+// 같은 날짜 시나리오 문서가 여러 개면(불러오기 전에 빈 초안으로 저장돼 생긴 것) 내용을 합쳐 하나로
+const PLAN_TEXT = ["market", "good", "bad", "rules", "after", "leadTheme", "flow", "score"];
+function mergePlanDocs(docs) {
+  const ds = [...docs].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)), out = JSON.parse(JSON.stringify(ds[0]));
+  for (const d of ds.slice(1)) {
+    PLAN_TEXT.forEach(k => { const a = (out[k] || "").trim(), b = (d[k] || "").trim(); if (!a && b) out[k] = d[k]; else if (a && b && a !== b && !a.includes(b) && k !== "score") out[k] = out[k] + "\n" + d[k]; });
+    ["maxLoss", "maxTrades"].forEach(k => { if (out[k] == null && d[k] != null) out[k] = d[k]; });
+    const uni = (k, key) => { const have = new Set((out[k] || []).map(key)); (d[k] || []).forEach(x => { if (!have.has(key(x))) { (out[k] = out[k] || []).push(x); have.add(key(x)); } }); };
+    uni("stocks", x => x.name); uni("leaders", x => x.name); uni("news", x => x.url); uni("photos", x => x.asset);
+    out.createdAt = Math.min(out.createdAt || Infinity, d.createdAt || Infinity);
+  }
+  return out;
+}
+async function fixDupPlans() {
+  const by = new Map(); state.plans.forEach(p => { if (!by.has(p.date)) by.set(p.date, []); by.get(p.date).push(p); });
+  for (const [date, list] of by) {
+    if (list.length < 2) continue;
+    const m = mergePlanDocs(list), keep = m.id, rest = list.filter(x => x.id !== keep);
+    try { const doc = { ...m, updatedAt: Date.now() }; delete doc.id; await api.savePlan(keep, doc); for (const r of rest) await api.deletePlan(r.id);
+      state.plans = state.plans.filter(x => x.date !== date).concat([{ ...doc, id: keep }]);
+      if (planUi.draft?.date === date) planUi.draft = null; } catch (e) { console.warn("시나리오 합치기 실패", date, e); }
+  }
+}
 const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 function nextWeekday(date) { const d = new Date(date + "T00:00:00"); do d.setDate(d.getDate() + 1); while (d.getDay() === 0 || d.getDay() === 6); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 function defaultPlanDate() { const kst = new Date(Date.now() + 9 * 3600e3), t = kstToday(), wd = kst.getUTCDay(); return (wd === 0 || wd === 6 || kst.getUTCHours() >= 16) ? nextWeekday(t) : t; }
@@ -2591,10 +2624,11 @@ function renderPlanView(soft) {
 function planTrades(date) { return enriched(true).filter(t => t.date === date); }
 function renderPlanDay(soft) {
   const box = $("#plan-day"); if (!box) return;
+  if (!state.loaded) { box.innerHTML = `<div class="empty"><b>기록을 불러오는 중이에요</b></div>`; return; }
   if (soft && box.contains(document.activeElement) && document.activeElement.matches("input,textarea")) return;
   if (!planUi.date) planUi.date = defaultPlanDate();
   const date = planUi.date, saved = planOf(date);
-  if (!planUi.draft || planUi.draft.date !== date) planUi.draft = saved ? JSON.parse(JSON.stringify(saved)) : blankPlan(date);
+  if (!planUi.draft || planUi.draft.date !== date || (saved && planUi.draft.id !== saved.id)) planUi.draft = adoptDraft(planUi.draft, saved, date);
   const p = planUi.draft, wd = "일월화수목금토"[new Date(date + "T00:00:00").getDay()];
   const L = usLine(date, ""), prev = prevTradingDay(date), pm = state.market.get(prev);
   const recent = [...state.plans].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
