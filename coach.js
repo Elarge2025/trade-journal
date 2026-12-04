@@ -3,6 +3,7 @@
  * 내 매매 기록의 숫자 조건에 연결한다. 문장은 자료를 바탕으로 정리한 것이며 미모사 본인의 말이 아니다.
  */
 (function () {
+  const tys = t => (t.types && t.types.length ? t.types : t.type ? [t.type] : []).filter(Boolean);
   "use strict";
 
   const SRC = {
@@ -184,7 +185,7 @@
 
     function typeFocus(x) {
       const by = new Map();
-      for (const t of x.done) if (t.type) { if (!by.has(t.type)) by.set(t.type, []); by.get(t.type).push(t); }
+      for (const t of x.done) for (const ty of tys(t)) { if (!by.has(ty)) by.set(ty, []); by.get(ty).push(t); }
       const gs = [...by.entries()].map(([k, v]) => ({ k, ...group(v) })).filter(g => g.n >= 8);
       if (gs.length < 2) return null;
       gs.sort((a, b) => b.exp - a.exp);
@@ -200,7 +201,7 @@
     },
 
     function newListing(x) {
-      const g = x.done.filter(t => (t.type || "").includes("신규주"));
+      const g = x.done.filter(t => tys(t).join(" ").includes("신규주"));
       if (g.length < 6) return null;
       const s = group(g);
       if (s.exp >= 0) return null;
@@ -211,7 +212,7 @@
     },
 
     function closingBet(x) {
-      const g = x.done.filter(t => (t.type || "").includes("종가"));
+      const g = x.done.filter(t => tys(t).join(" ").includes("종가"));
       if (g.length < 5) return null;
       const s = group(g);
       if (s.exp > 0) return { tone: "good", w: 3, title: "종가베팅이 잘 맞고 있어요",
@@ -306,7 +307,7 @@
     if (!x.all.n) return "";
     const per = x.days.length ? x.all.n / x.days.length : 0;
     const types = new Map();
-    for (const t of x.done) if (t.type) types.set(t.type, (types.get(t.type) || 0) + 1);
+    for (const t of x.done) for (const ty of tys(t)) types.set(ty, (types.get(ty) || 0) + 1);
     const topType = [...types.entries()].sort((a, b) => b[1] - a[1])[0];
     const mis = new Map();
     for (const t of x.done) if (!t.c.win) for (const m of t.mistakes || []) mis.set(m, (mis.get(m) || 0) + t.c.pnl);
@@ -388,8 +389,8 @@
       else if (et < "09:20") add(loss ? "warn" : "info", "장 초반 진입이에요", `진입 ${et.slice(0, 5)}.`,
         "09:00~09:20 사이 수급이 여러 종목으로 흩어지면 성급하게 들어가지 않고, 거래대금이 확실한 주도주로 쏠리는 09:20 이후 흐름을 확인해요. 전날 강한 종목이 시세를 이어가는 경우는 예외예요.", [SRC.qa2, SRC.desk]);
     }
-    if (t.type && /신규/.test(t.type)) add("info", "신규주 매매예요", "", "신규주는 대응이 되는 분들만 해요. -5% 이상 하락이 쉽게 나오니 그걸 감안해서 금액을 정해요.", [SRC.qa4, SRC.imp]);
-    if (t.type && /종가/.test(t.type)) add("info", "종가베팅 체크", "", "다음 날 시장에서 가장 관심을 받을 종목인지: 큰 거래대금, 좋은 뉴스, 신고가 여부. 분봉 추세가 아래로 꺾인 종목은 하지 않아요.", [SRC.jong]);
+    if (/신규/.test(tys(t).join(" "))) add("info", "신규주 매매예요", "", "신규주는 대응이 되는 분들만 해요. -5% 이상 하락이 쉽게 나오니 그걸 감안해서 금액을 정해요.", [SRC.qa4, SRC.imp]);
+    if (/종가/.test(tys(t).join(" "))) add("info", "종가베팅 체크", "", "다음 날 시장에서 가장 관심을 받을 종목인지: 큰 거래대금, 좋은 뉴스, 신고가 여부. 분봉 추세가 아래로 꺾인 종목은 하지 않아요.", [SRC.jong]);
     if (ctx.newsN === 0) add("info", "그 기간 종목 뉴스가 없었어요", "전 거래일~매매일에 잡힌 기사가 없어요.", "뉴스·재료 확인은 종목 선정 루틴의 한 단계예요. 재료 없이 움직인 종목이면 근거가 약했을 수 있어요.", [SRC.sp]);
     if (ctx.us && ctx.us.idx && ctx.us.idx[0].pct != null && ctx.us.idx[0].pct <= -1.5 && loss)
       add("info", "전날 미국장이 약했어요", `나스닥 ${ctx.us.idx[0].pct.toFixed(2)}%.`, "시장이 안 좋은 날은 매매 성공 확률 자체가 떨어져요. 그런 날은 비중을 줄여요.", [SRC.mkt]);
