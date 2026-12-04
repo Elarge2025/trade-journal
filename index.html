@@ -1488,7 +1488,7 @@ function wrapLines(ctx, text, maxW) {
   }
   return out;
 }
-async function buildChartPdf(trades, onProgress) {
+async function buildChartPdf(trades, onProgress, opts = {}) {
   if (!window.jspdf) await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
   const PW = 1240, PH = 1754, M = 64, CW = PW - M * 2;
   const font = (w, sz) => `${w} ${sz}px "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif`;
@@ -1509,8 +1509,14 @@ async function buildChartPdf(trades, onProgress) {
     for (const ln of wrapLines(ctx, t, CW)) { if (y + sz * lh > PH - M) page(), ctx.font = font(w, sz), ctx.fillStyle = color; ctx.fillText(ln, M, y); y += sz * lh; }
   };
   page();
-  text(trades.length === 1 ? "매매 복기" : "매매 복기 차트 묶음", "700", 40, "#121821"); y += 6;
+  text(opts.title || (trades.length === 1 ? "매매 복기" : "매매 복기 차트 묶음"), "700", 40, "#121821"); y += 6;
   text(`${trades.length}건 · 만든 날 ${todayStr()} · 사진 위 표시는 내가 복기하며 그린 것`, "400", 22, "#5A6577"); y += 24;
+  for (const [h, body] of opts.intro || []) {
+    if (!body) continue;
+    if (h) { text(h, "700", 24, "#1C4F8C"); y += 2; }
+    text(body, "400", 21, "#121821", 1.6); y += 16;
+  }
+  if ((opts.intro || []).length) { if (trades.length) page(); }
   for (let i = 0; i < trades.length; i++) {
     const t = trades[i]; onProgress && onProgress(i + 1, trades.length);
     if (y > PH - M - 400) page();
@@ -1870,6 +1876,10 @@ function renderWeek(soft) {
         <label class="f"><span>아쉬운 것 · 반복되는 습관</span><textarea class="inp" data-wf="bad" rows="2" placeholder="예: 장 초반 추격, 손실 후 비중 키움">${esc(w.bad || w.memo || "")}</textarea></label>
         <label class="f"><span>다음 주에 딱 하나만</span><input class="inp" data-wf="goal" value="${esc(w.goal || "")}" placeholder="예: 10시 전에는 시나리오 종목만"></label>
       </section>
+      <section class="card plan-sec"><h3>Claude 평가 <span class="muted" style="font-weight:500;font-size:12.5px">미모사 기준 · 붙여넣은 답변</span></h3>
+        ${(w.aiNote || "").trim() ? `<div class="ai-body">${mdLite(w.aiNote)}</div>` : `<p class="muted" style="margin:0;font-size:13px">① 이번 주 PDF 저장 → ② 질문 복사 → ③ claude.ai 트레이딩 프로젝트 새 채팅에 PDF와 질문을 같이 올리기 → ④ 받은 답을 '답변 붙여넣기'로 넣으면 여기에 남아요.</p>`}
+        <div class="news-links"><button class="btn sm" type="button" id="wk-pdf" ${st.real.length + st.missed.length ? "" : "disabled"}>이번 주 PDF 저장</button><button class="btn sm" type="button" id="wk-q">질문 복사</button><button class="btn sm" type="button" id="wk-ai">${(w.aiNote || "").trim() ? "답변 바꾸기" : "답변 붙여넣기"}</button>${(w.aiNote || "").trim() ? `<button class="btn sm" type="button" id="wk-ai-del">지우기</button>` : ""}</div>
+      </section>
       ${saved ? `<div style="text-align:right"><button class="btn sm danger" type="button" id="wk-del">이 주 평가 지우기</button></div>` : ""}
      </div>
     </div>
@@ -1890,15 +1900,52 @@ function renderWeek(soft) {
   box.querySelectorAll("[data-part]").forEach(sg => sg.onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; const k = sg.dataset.part; w.parts[k] = w.parts[k] === b.dataset.v ? "" : b.dataset.v; sg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v === w.parts[k])); queueWeek(true); });
   const kp = $("#wk-kept"); if (kp) kp.onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; w.kept = w.kept === b.dataset.v ? "" : b.dataset.v; kp.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v === w.kept)); queueWeek(true); };
   box.querySelectorAll("[data-wf]").forEach(el => el.oninput = () => { w[el.dataset.wf] = el.value; if (el.dataset.wf === "bad") delete w.memo; if (el.tagName === "TEXTAREA") autosize(el); queueWeek(); });
+  $("#wk-pdf").onclick = () => exportWeekPdf(wk, w);
+  $("#wk-q").onclick = async () => { const q = weekQuestion(wk, w); try { await navigator.clipboard.writeText(q); toast("질문을 복사했어요. 이번 주 PDF도 같이 올려 주세요"); } catch { textModal("질문", "자동 복사가 안 돼서 아래 글을 직접 복사해 주세요 (Ctrl+A → Ctrl+C).", q); } };
+  $("#wk-ai").onclick = () => textModal("Claude 평가 붙여넣기", "claude.ai에서 받은 답을 그대로 붙여넣으세요. 바로 저장돼요.", w.aiNote || "", "넣기", v => { w.aiNote = v.trim(); queueWeek(true); renderWeek(); toast("넣었어요"); return true; });
+  const aid = $("#wk-ai-del"); if (aid) aid.onclick = async () => { if (!await confirmBox("평가 지우기", "붙여넣은 Claude 평가를 지울까요?")) return; w.aiNote = ""; queueWeek(true); renderWeek(); };
   const del = $("#wk-del"); if (del) del.onclick = async () => { if (!await confirmBox("주간 평가 지우기", `${md(wk)} 주 평가를 지울까요?`)) return; clearTimeout(wkUi.timer);
     try { await api.deleteWeek(saved.id); state.weeks = state.weeks.filter(x => x.id !== saved.id); wkUi.draft = null; toast("지웠어요"); renderWeek(); } catch (err) { toast(errMsg(err)); } };
+}
+// 주간: 한 주 매매 전체 PDF + Claude에 물어볼 질문
+function weekIntro(wk, w) {
+  const st = weekStats(wk), S = st.S, md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`, prev = weekOf(addDays(wk, -7));
+  const G = Object.fromEntries(WK_GRADES), parts = WK_PARTS.map(([k, l]) => `${l}: ${G[(w.parts || {})[k]] || "-"}`).join(" / ");
+  const nums = `매매 ${st.real.length}건 · 승률 ${S.winRate != null ? Math.round(S.winRate * 100) + "%" : "-"} · 손익 ${S.n ? signed(S.total) + "원" : "-"} · 손절 준수 ${S.stopRate != null ? Math.round(S.stopRate * 100) + "%" : "-"}${st.missed.length ? ` · 놓친 종목 ${st.missed.length}건` : ""}`
+    + (st.days.length ? "\n날짜별: " + st.days.map(x => `${md(x.d)} ${signed(x.pnl)}원(${x.n}건)`).join(", ") : "")
+    + (st.worst ? `\n가장 비싼 실수: ${st.worst[0]} ${st.worst[1].n}번 ${signed(st.worst[1].pnl)}원` : "")
+    + (st.plans.length ? `\n시나리오 ${st.plans.length}일 · 그대로 O ${st.score.O} / 일부 △ ${st.score["△"]} / 못 지킴 X ${st.score.X}` : "");
+  const mine = [w.score ? `점수 ${w.score}/5` : "", parts, (w.good || "").trim() ? "잘한 것: " + w.good.trim() : "", (w.bad || w.memo || "").trim() ? "아쉬운 것: " + (w.bad || w.memo).trim() : "", (w.goal || "").trim() ? "다음 주 하나만: " + w.goal.trim() : "", prev?.goal ? `지난주 목표 '${prev.goal}' → ${w.kept || "체크 안 함"}` : ""].filter(Boolean).join("\n");
+  const days = st.plans.sort((a, b) => a.date.localeCompare(b.date)).map(p => { const bits = [(p.flow || "").trim() ? "돈의 흐름: " + p.flow.trim() : "", (p.stocks || []).length ? "시나리오 종목: " + p.stocks.map(x => x.name).join(", ") : "", (p.leaders || []).length ? "주도주: " + p.leaders.map(x => x.name).join(", ") : "", p.score ? "시나리오대로: " + p.score : ""].filter(Boolean); return bits.length ? `${md(p.date)} ${bits.join(" / ")}` : ""; }).filter(Boolean).join("\n");
+  return [["이번 주 숫자", nums], ["내 평가", mine], ["날마다 (시나리오·주도주·돈의 흐름)", days]];
+}
+async function exportWeekPdf(wk, w) {
+  const end = addDays(wk, 6), list = enriched(true).filter(t => t.date >= wk && t.date <= end).sort((a, b) => (a.date + (a.fx?.entryTime || "")).localeCompare(b.date + (b.fx?.entryTime || "")));
+  if (!list.length) { toast("이 주에 기록한 매매가 없어요"); return; }
+  const fname = `week_${wk}.pdf`, target = await pdfTarget(fname); if (!target) return;
+  const b = $("#wk-pdf"); if (b) { b.disabled = true; b.textContent = "만드는 중…"; }
+  try {
+    const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+    const blob = await buildChartPdf(list, (i, n) => { if (b) b.textContent = `만드는 중… ${i}/${n}`; }, { title: `주간 매매 복기 ${md(wk)}~${md(addDays(wk, 4))}`, intro: weekIntro(wk, w) });
+    toast(await writeTarget(target, blob, fname));
+  } catch { toast("PDF를 만들지 못했어요. 인터넷 연결을 확인해 주세요"); }
+  finally { if (b && b.isConnected) { b.disabled = false; b.textContent = "이번 주 PDF 저장"; } }
+}
+function weekQuestion(wk, w) {
+  const end = addDays(wk, 6), md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+  const list = enriched(true).filter(t => t.date >= wk && t.date <= end).sort((a, b) => a.date.localeCompare(b.date));
+  const intro = weekIntro(wk, w).filter(([, b]) => b).map(([h, b]) => `[${h}]\n${b}`).join("\n\n");
+  return [`트레이딩 프로젝트의 claude/매매복기-분석-지침.md와 claude/매매평가-누적기록.md를 먼저 읽고, 이번 주(${md(wk)}~${md(addDays(wk, 4))}) 매매 전체를 미모사 자료 기준으로 평가해줘.`,
+    `매매 하나하나보다 한 주의 습관을 봐줘: 시장을 맞게 읽었나(관망해야 할 날 했나), 종목 선정, 타점(유형이 여러 개면 진입별로), 비중·물타기·손절, 시나리오를 지켰나. 미모사였다면 이번 주를 어떻게 보냈을지, 다음 주에 고칠 것 딱 하나를 출처와 함께. 내 자기평가가 맞는지도 짚어줘.`,
+    `(같이 올린 PDF는 사이트에서 저장한 이번 주 매매 전체와 차트야)`, ``, intro, ``, `[매매 목록]`,
+    ...list.map(t => `- ${md(t.date)} ${t.name}${t.missed ? " (놓친 종목)" : ""} · ${typesTxt(t) || "유형 없음"} · ${t.c ? signed(t.c.pnl) + "원 " + spct(t.c.ret) : "-"}${(t.mistakes || []).length ? " · 실수: " + t.mistakes.join(", ") : ""}${t.fx ? ` · 진입 ${t.fx.entryTime || "-"} 물타기 ${t.fx.avgDown || 0}` : ""}`)].join("\n");
 }
 function queueWeek(now) { const s = $("#wk-state"); if (s) s.textContent = "저장 중…"; clearTimeout(wkUi.timer); wkUi.timer = setTimeout(flushWeek, now ? 50 : 900); }
 async function flushWeek() {
   clearTimeout(wkUi.timer); wkUi.timer = null;
   const w = wkUi.draft; if (!w || !session) return;
   const saved = weekOf(w.week), s = $("#wk-state");
-  const empty = !w.score && !Object.values(w.parts || {}).some(Boolean) && !(w.good || "").trim() && !(w.bad || "").trim() && !(w.goal || "").trim() && !w.kept && !(w.memo || "").trim();
+  const empty = !w.score && !Object.values(w.parts || {}).some(Boolean) && !(w.good || "").trim() && !(w.bad || "").trim() && !(w.goal || "").trim() && !w.kept && !(w.memo || "").trim() && !(w.aiNote || "").trim();
   if (!saved && empty) { if (s) s.textContent = "아직 안 씀"; return; }
   if (saved && JSON.stringify({ ...saved, updatedAt: 0 }) === JSON.stringify({ ...w, updatedAt: 0 })) { if (s) s.textContent = "저장됨"; return; }
   w.updatedAt = Date.now(); const doc = JSON.parse(JSON.stringify(w)); delete doc.id;
