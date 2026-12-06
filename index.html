@@ -302,6 +302,27 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
 .flow-item:hover{border-color:var(--accent)}.flow-item b{font-size:13px;color:var(--muted)}
 .flow-item span{font-size:14px;line-height:1.6;white-space:pre-wrap;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 @media (max-width:560px){.flow-item{grid-template-columns:1fr;gap:4px}.flow-body{padding:14px}}
+.cal-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.cal-wd{font-size:12px;color:var(--muted);font-weight:600;text-align:center;padding:2px 0}
+.cal-cell{background:var(--surface);border:1px solid var(--line);border-radius:10px;min-height:96px;padding:7px 8px;display:flex;flex-direction:column;gap:5px;cursor:pointer;min-width:0;overflow:hidden}
+.cal-cell.empty{background:transparent;border:0;cursor:default}
+.cal-cell:hover{border-color:var(--accent)}.cal-cell.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.cal-cell.today .cal-top b{background:var(--accent);color:#fff;border-radius:6px;padding:0 5px}
+.cal-top{display:flex;align-items:center;gap:6px}.cal-top b{font-size:13.5px}.cal-top small{font-size:11px}
+.cal-dot{width:7px;height:7px;border-radius:50%;margin-left:auto}.cal-dot.up{background:var(--up,#C8312B)}.cal-dot.down{background:var(--down,#1C5FA8)}
+.cal-secs{display:flex;flex-wrap:wrap;gap:3px}
+.sec-chip{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:999px;color:var(--sc);background:color-mix(in srgb,var(--sc) 14%,var(--surface));border:1px solid color-mix(in srgb,var(--sc) 35%,transparent);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.cal-memo{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:auto}
+.cal-day{margin-top:14px;display:flex;flex-direction:column;gap:12px}
+.cal-day-h{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+#cal-pick .pk[aria-pressed="true"]{background:var(--sc);border-color:var(--sc);color:#fff}
+.cal-secs-detail{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.cal-sec{border:1px solid var(--line);border-left:4px solid var(--sc);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.cal-sec.on{box-shadow:0 0 0 2px color-mix(in srgb,var(--sc) 40%,transparent)}
+.cal-sec-h{display:flex;gap:8px;align-items:center}
+.cal-stocks{display:flex;flex-wrap:wrap;gap:6px}
+.cal-stock{display:inline-flex;align-items:center;gap:4px;font-size:13px;padding:3px 8px;border-radius:8px;background:var(--surface-2)}
+@media (max-width:640px){.cal-grid{gap:3px}.cal-cell{min-height:70px;padding:5px}.cal-secs .sec-chip{font-size:10px;padding:0 4px}.cal-memo{display:none}.cal-top small{display:none}}
 .plan-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.plan-nav .grow{flex:1}.plan-state{font-size:12.5px}
 .plan-cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:999px){.plan-cols{grid-template-columns:1fr}}
@@ -538,8 +559,7 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
   <nav class="tabs" aria-label="화면">
     <a href="#log" data-view="log">매매기록</a>
     <a href="#plan" data-view="plan">매매 시나리오</a>
-    <a href="#lead" data-view="lead">주도주</a>
-    <a href="#flow" data-view="flow">돈의 흐름</a>
+    <a href="#cal" data-view="cal">주도 섹터</a>
     <a href="#stats" data-view="stats">통계</a>
     <a href="#notes" data-view="notes">오답노트</a>
     <a href="#week" data-view="week">주간 평가</a>
@@ -582,6 +602,7 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
   <!-- 매매 시나리오 (+ 전략 모음) -->
   <section id="view-plan" data-viewpane="plan" hidden></section>
   <!-- 주도주 복기 -->
+  <section id="view-cal" data-viewpane="cal" hidden></section>
   <section id="view-lead" data-viewpane="lead" hidden></section>
   <!-- 돈의 흐름 -->
   <section id="view-flow" data-viewpane="flow" hidden></section>
@@ -897,7 +918,7 @@ function setStatus(msg, warn) {
 }
 
 /* ---------- 라우팅 ---------- */
-const VIEWS = ["log","plan","lead","flow","stats","notes","week","memo","sectors","setup"];
+const VIEWS = ["log","plan","cal","stats","notes","week","memo","sectors","setup"];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "log";
   document.querySelectorAll("[data-viewpane]").forEach(p => p.hidden = p.dataset.viewpane !== v);
@@ -2188,6 +2209,79 @@ function renderFlow(soft) {
 function flowGrow(el) { if (!el) return; keepScroll(el, () => { el.style.height = "auto"; el.style.height = Math.max(260, el.scrollHeight + 4) + "px"; }); }
 window.addEventListener("hashchange", () => { if (location.hash !== "#flow") flushPlan(); });
 
+/* ---------- 주도 섹터 캘린더 (그날 plans 문서의 leadSectors[]·flow에 저장) ---------- */
+const calUi = { month: "", sel: "", open: "" };
+const SEC_PAL = ["#E5383B", "#2F7BFF", "#E8890C", "#1FA35C", "#8E44AD", "#0E9AA7", "#C2185B", "#6D4C41"];
+function secColor(name) { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return SEC_PAL[h % SEC_PAL.length]; }
+const secChipStyle = n => `--sc:${secColor(n)}`;
+function calSave(date, patch) {
+  const base = planOf(date) || (planUi.draft?.date === date ? planUi.draft : null);
+  const doc = { ...blankPlan(date), ...(base ? JSON.parse(JSON.stringify(base)) : {}), ...patch, updatedAt: Date.now() };
+  const id = doc.id; delete doc.id;
+  const i = state.plans.findIndex(p => p.id === id); const full = { ...doc, id };
+  if (i >= 0) state.plans[i] = full; else state.plans.push(full);
+  if (planUi.draft?.date === date) Object.assign(planUi.draft, patch, { id });   // 시나리오 탭 초안이 덮어쓰지 않게
+  clearTimeout(calSave.t[date]); calSave.t[date] = setTimeout(async () => {
+    const cur = state.plans.find(p => p.id === id); if (!cur) return; const d2 = { ...cur }; delete d2.id;
+    const st = $("#cal-state"); try { await api.savePlan(id, d2); if (st) st.textContent = "저장됨 " + new Date().toTimeString().slice(0, 5); } catch (err) { if (st) st.textContent = "저장 안 됨"; toast(errMsg(err)); }
+  }, 600);
+  const st = $("#cal-state"); if (st) st.textContent = "저장 중…";
+}
+calSave.t = {};
+function renderCal(soft) {
+  const box = $("#view-cal"); if (!box) return;
+  if (soft && box.contains(document.activeElement) && document.activeElement.matches("input,textarea")) return;
+  if (!state.loaded) { box.innerHTML = `<div class="empty"><b>기록을 불러오는 중이에요</b></div>`; return; }
+  if (!calUi.sel) calUi.sel = defaultLeadDate();
+  if (!calUi.month) calUi.month = calUi.sel.slice(0, 7);
+  const [Y, M] = calUi.month.split("-").map(Number), first = new Date(Y, M - 1, 1), last = new Date(Y, M, 0).getDate();
+  const today = kstToday(), cells = [];
+  let lead = (first.getDay() + 6) % 7; if (lead > 4) lead = 0;               // 월~금 5칸
+  for (let k = 0; k < lead; k++) cells.push(null);
+  for (let d = 1; d <= last; d++) { const dt = new Date(Y, M - 1, d), wd = dt.getDay(); if (wd === 0 || wd === 6) continue; cells.push(wkYmd(dt)); }
+  const secNames = state.sectors.map(s => s.name);
+  const cell = date => {
+    if (!date) return `<div class="cal-cell empty"></div>`;
+    const p = planOf(date), ss = p?.leadSectors || [], m = state.market.get(date), tr = planTrades(date).filter(t => !t.missed && t.c);
+    const pnl = tr.reduce((a, t) => a + t.c.pnl, 0);
+    return `<div class="cal-cell${date === calUi.sel ? " sel" : ""}${date === today ? " today" : ""}" data-cd="${esc(date)}" role="button" tabindex="0">
+      <div class="cal-top"><b class="num">${+date.slice(8)}</b>${m?.kospi?.chgPct != null ? `<small class="num ${cls(m.kospi.chgPct)}">${spct(m.kospi.chgPct / 100, 1)}</small>` : ""}${tr.length ? `<i class="cal-dot ${pnl >= 0 ? "up" : "down"}" title="내 매매 ${tr.length}건 ${signed(pnl)}원"></i>` : ""}</div>
+      <div class="cal-secs">${ss.slice(0, 3).map(n => `<span class="sec-chip" style="${secChipStyle(n)}" data-cs="${esc(n)}">${esc(n)}</span>`).join("")}${ss.length > 3 ? `<span class="muted" style="font-size:11px">+${ss.length - 3}</span>` : ""}</div>
+      ${(p?.flow || "").trim() ? `<div class="cal-memo">${esc(p.flow.trim().split("\n")[0])}</div>` : ""}</div>`;
+  };
+  const sel = calUi.sel, sp = planOf(sel), sss = sp?.leadSectors || [], sm = state.market.get(sel), str = planTrades(sel);
+  const wdn = "일월화수목금토"[new Date(sel + "T00:00:00").getDay()];
+  const mk = k => sm?.[k] ? `<span>${k === "kospi" ? "코스피" : "코스닥"} <b class="num ${cls(sm[k].chgPct)}">${sm[k].chgPct == null ? "–" : spct(sm[k].chgPct / 100)}</b></span>` : "";
+  const secCard = n => {
+    const sec = state.sectors.find(s => s.name === n), stocks = sec?.stocks || [];
+    return `<div class="cal-sec${calUi.open === n ? " on" : ""}" data-csec="${esc(n)}" style="${secChipStyle(n)}">
+      <div class="cal-sec-h"><span class="sec-chip" style="${secChipStyle(n)}">${esc(n)}</span><span class="muted" style="font-size:12px">${sec ? stocks.length + "종목" : "섹터 탭에 없는 섹터"}</span></div>
+      ${sec ? (stocks.length ? `<div class="cal-stocks">${stocks.map(x => { const mine = str.filter(t => t.name === x.name); return `<span class="cal-stock${stockMemo(x.name) ? " memo-dot" : ""}" data-tipname="${esc(x.name)}">${esc(x.name)}${kindChip(x.name)}${mine.map(t => `<span class="chip ${t.missed ? "" : t.c ? (t.c.pnl > 0 ? "type" : "mis") : ""}" data-open="${esc(t.id)}" style="cursor:pointer">${t.missed ? "놓침" : t.c ? signed(t.c.pnl) : "매매"}</span>`).join("")}</span>`; }).join("")}</div>` : `<p class="muted" style="margin:0;font-size:12.5px">섹터 탭에서 이 섹터에 종목을 넣으면 여기 떠요.</p>`) : ""}
+    </div>`;
+  };
+  box.innerHTML = `
+    ${state.plansMissing ? `<div class="notice warn">Supabase에 plans 표가 아직 없어서 저장할 수 없어요. setup.sql 맨 아래 '매매 시나리오' 부분을 SQL Editor에서 실행해 주세요.</div>` : ""}
+    <div class="section-head"><h2 class="grow">주도 섹터</h2><span class="muted plan-state" id="cal-state"></span></div>
+    <div class="plan-nav"><button class="btn sm" type="button" data-cm="-1" aria-label="지난달">◀</button><b style="font-size:16px">${Y}년 ${M}월</b><button class="btn sm" type="button" data-cm="1" aria-label="다음 달">▶</button><button class="btn sm" type="button" id="cal-now">이번 달</button></div>
+    <div class="cal-grid"><div class="cal-wd">월</div><div class="cal-wd">화</div><div class="cal-wd">수</div><div class="cal-wd">목</div><div class="cal-wd">금</div>${cells.map(cell).join("")}</div>
+    <section class="card cal-day">
+      <div class="cal-day-h"><h3 style="margin:0">${+sel.slice(5, 7)}월 ${+sel.slice(8)}일 (${wdn})</h3><span class="flow-ref muted" style="margin:0">${mk("kospi")}${mk("kosdaq")}</span></div>
+      <div class="f"><span style="font-size:12px;color:var(--muted);font-weight:600">이날 주도 섹터 (눌러서 고르기)</span>
+        ${secNames.length || sss.length ? `<div class="toggles" id="cal-pick">${[...new Set([...secNames, ...sss])].map(n => `<button type="button" data-pk="${esc(n)}" aria-pressed="${sss.includes(n)}" style="${secChipStyle(n)}" class="pk">${esc(n)}</button>`).join("")}</div>`
+          : `<p class="muted" style="margin:0;font-size:13px">섹터 탭에서 섹터를 먼저 만들어 주세요. <a href="#sectors">섹터 탭으로</a></p>`}</div>
+      <label class="f"><span>한 줄 메모 · 돈이 어디로 갔나</span><input class="inp" id="cal-memo" value="${esc(sp?.flow || "")}" placeholder="예: 보안주로 돈 쏠림, 반도체는 미장 급락으로 빠짐"></label>
+      ${sss.length ? `<div class="cal-secs-detail">${sss.map(secCard).join("")}</div>` : ""}
+    </section>`;
+
+  const go = m => { calUi.month = m; renderCal(); };
+  box.querySelectorAll("[data-cm]").forEach(b => b.onclick = () => { const d = new Date(Y, M - 1 + +b.dataset.cm, 1); go(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); });
+  $("#cal-now").onclick = () => { calUi.sel = defaultLeadDate(); calUi.month = calUi.sel.slice(0, 7); renderCal(); };
+  box.querySelectorAll("[data-cd]").forEach(c => { c.onclick = e => { const chip = e.target.closest("[data-cs]"); calUi.sel = c.dataset.cd; calUi.open = chip ? chip.dataset.cs : ""; renderCal(); if (chip) setTimeout(() => box.querySelector(`.cal-sec[data-csec="${CSS.escape(chip.dataset.cs)}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 30); };
+    c.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); c.click(); } }; });
+  const pick = $("#cal-pick"); if (pick) pick.onclick = e => { const b = e.target.closest("[data-pk]"); if (!b) return; const n = b.dataset.pk, cur = [...(planOf(sel)?.leadSectors || [])], i = cur.indexOf(n); if (i >= 0) cur.splice(i, 1); else cur.push(n); calSave(sel, { leadSectors: cur }); renderCal(); };
+  const memo = $("#cal-memo"); memo.oninput = () => calSave(sel, { flow: memo.value });
+}
+
 /* ---------- 렌더: 섹터 ---------- */
 const secUi = { sel: (() => { try { return localStorage.getItem("tj-sector") || ""; } catch { return ""; } })(), sub: "news", stock: "", q: "", more: false };
 const liveCache = new Map(); // 종목명 → { data, at }
@@ -2649,7 +2743,7 @@ function mergePlanDocs(docs) {
     PLAN_TEXT.forEach(k => { const a = (out[k] || "").trim(), b = (d[k] || "").trim(); if (!a && b) out[k] = d[k]; else if (a && b && a !== b && !a.includes(b) && k !== "score") out[k] = out[k] + "\n" + d[k]; });
     ["maxLoss", "maxTrades"].forEach(k => { if (out[k] == null && d[k] != null) out[k] = d[k]; });
     const uni = (k, key) => { const have = new Set((out[k] || []).map(key)); (d[k] || []).forEach(x => { if (!have.has(key(x))) { (out[k] = out[k] || []).push(x); have.add(key(x)); } }); };
-    uni("stocks", x => x.name); uni("leaders", x => x.name); uni("news", x => x.url); uni("photos", x => x.asset);
+    uni("stocks", x => x.name); uni("leaders", x => x.name); uni("leadSectors", x => x); uni("news", x => x.url); uni("photos", x => x.asset);
     out.createdAt = Math.min(out.createdAt || Infinity, d.createdAt || Infinity);
   }
   return out;
@@ -2829,7 +2923,7 @@ async function flushPlan(force) {
   clearTimeout(planUi.timer); planUi.timer = null;
   const p = planUi.draft; if (!p || !session) return;
   const saved = planOf(p.date);
-  const empty = !p.market.trim() && !p.good.trim() && !p.bad.trim() && !p.rules.trim() && !p.after.trim() && !p.stocks.length && !p.photos.length && !p.score && p.maxLoss == null && p.maxTrades == null && !(p.leaders || []).length && !(p.leadTheme || "").trim() && !(p.flow || "").trim() && !(p.news || []).length;
+  const empty = !p.market.trim() && !p.good.trim() && !p.bad.trim() && !p.rules.trim() && !p.after.trim() && !p.stocks.length && !p.photos.length && !p.score && p.maxLoss == null && p.maxTrades == null && !(p.leaders || []).length && !(p.leadTheme || "").trim() && !(p.flow || "").trim() && !(p.news || []).length && !(p.leadSectors || []).length;
   if (!saved && empty) { const st = { set textContent(v) { ["#plan-state", "#lead-state", "#flow-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "아직 안 씀"; return; }
   if (!force && saved && JSON.stringify({ ...saved, updatedAt: 0 }) === JSON.stringify({ ...p, updatedAt: 0 })) { const st = { set textContent(v) { ["#plan-state", "#lead-state", "#flow-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "저장됨"; return; }
   p.updatedAt = Date.now(); const doc = JSON.parse(JSON.stringify(p)); delete doc.id;
@@ -3561,7 +3655,7 @@ function render() {
   const n = state.trades.filter(t => !t.missed).length, nm = state.trades.length - n;
   $("#countLabel").textContent = state.loaded ? `매매 ${n}건 기록됨${nm ? ` · 놓친 종목 ${nm}건` : ""}` : "기록을 불러오는 중";
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "log";
-  if (v === "log") renderLog(); if (v === "stats") renderStats(); if (v === "notes") renderNotes(); if (v === "sectors") renderSectors(); if (v === "plan") renderPlanView(true); if (v === "lead") renderLead(true); if (v === "flow") renderFlow(true); if (v === "week") renderWeek(true); if (v === "memo") renderMemo(true); if (v === "setup") renderSetup();
+  if (v === "log") renderLog(); if (v === "stats") renderStats(); if (v === "notes") renderNotes(); if (v === "sectors") renderSectors(); if (v === "plan") renderPlanView(true); if (v === "cal") renderCal(true); if (v === "lead") renderLead(true); if (v === "flow") renderFlow(true); if (v === "week") renderWeek(true); if (v === "memo") renderMemo(true); if (v === "setup") renderSetup();
 }
 
 /* ---------- 로그인 · 데이터 연결 ---------- */
