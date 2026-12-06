@@ -453,6 +453,14 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
 /* 서식 있는 글 칸 */
 .rt-wrap{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}
 .rt-wrap:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.rt-lab{font-size:11.5px;color:var(--muted);margin:0 2px}
+.rt-bar .sw.hl{border-radius:5px;width:24px;min-width:24px;height:18px}
+.memo-rt .rt-wrap{border:0;background:transparent;overflow:visible}
+.memo-rt .rt-bar{position:sticky;top:calc(var(--topbar-h, 60px) + 8px);z-index:2;border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+.memo-rt .rte{min-height:55vh;font-size:15.5px;line-height:1.75;padding:4px 0;border:0;outline:none}
+.rte span[style*="background"]{border-radius:3px;padding:0 1px}
+:root[data-theme="dark"] .rte span[style*="background"]{color:#111}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .rte span[style*="background"]{color:#111}}
 .rt-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:5px 8px;border-bottom:1px solid var(--line);background:var(--surface-2)}
 .rt-bar button{border:0;background:transparent;border-radius:6px;min-width:28px;height:26px;padding:0 6px;cursor:pointer;color:var(--muted);font-size:12.5px;font-weight:600}
 .rt-bar button:hover{background:var(--surface);color:var(--fg)}
@@ -1988,16 +1996,16 @@ function renderMemo(soft) {
           <button class="btn sm" type="button" id="memo-pin" aria-pressed="${!!d.pinned}">${d.pinned ? "고정 풀기" : "위에 고정"}</button><button class="btn sm danger" type="button" id="memo-del">삭제</button></div>
         <input class="memo-title" id="memo-title" value="${esc(d.title || "")}" placeholder="제목">
         <div class="muted memo-meta">${d.createdAt ? `${new Date(d.createdAt).toLocaleDateString("ko-KR")} 작성` : ""}${d.updatedAt && d.updatedAt !== d.createdAt ? ` · ${new Date(d.updatedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 고침` : ""}</div>
-        <textarea class="memo-body" id="memo-body" placeholder="그냥 생각나는 대로 적어요.">${esc(d.body || "")}</textarea>`
+        <div class="memo-rt">${rtBox("memo-body", "그냥 생각나는 대로 적어요. 글자를 고른 뒤 위 버튼으로 크기·굵게·색·형광펜", richOf(d.bodyHtml, d.body), "", true)}</div>`
         : ""}</section>
     </div>`;
   const q = $("#memo-q"); q.oninput = () => { memoUi.q = q.value; const pos = q.selectionStart; renderMemo(); const q2 = $("#memo-q"); q2.focus(); q2.setSelectionRange(pos, pos); };
   $("#memo-new").onclick = () => { flushMemo(); const now = Date.now(); memoUi.draft = { id: crypto.randomUUID(), title: "", body: "", pinned: false, createdAt: now, updatedAt: now }; memoUi.sel = memoUi.draft.id; memoUi.q = ""; renderMemo(); $("#memo-body")?.focus(); };
   box.querySelectorAll("[data-mid]").forEach(b => b.onclick = () => { memoUi.sel = b.dataset.mid; memoUi.draft = null; renderMemo(); window.scrollTo(0, 0); });
   if (!d) return;
-  const body = $("#memo-body"); memoGrow(body);
+  const body = $("#memo-body");
   $("#memo-title").oninput = e => { d.title = e.target.value; queueMemo(); };
-  body.oninput = () => { d.body = body.value; memoGrow(body); queueMemo(); };
+  body.addEventListener("input", () => { readRich(body, d, "body"); queueMemo(); });
   $("#memo-back").onclick = async () => { await flushMemo(); memoUi.sel = ""; memoUi.draft = null; renderMemo(); window.scrollTo(0, 0); };
   $("#memo-pin").onclick = () => { d.pinned = !d.pinned; flushMemo(true).then(() => renderMemo()); };
   $("#memo-del").onclick = async () => {
@@ -2014,8 +2022,8 @@ async function flushMemo(force) {
   const d = memoUi.draft; if (!d || !session) return;
   const saved = state.memos.find(m => m.id === d.id), s = $("#memo-state");
   if (!saved && !(d.title || "").trim() && !(d.body || "").trim()) { if (s) s.textContent = "아직 안 씀"; return; }
-  if (!force && saved && saved.title === d.title && saved.body === d.body && !!saved.pinned === !!d.pinned) { if (s) s.textContent = "저장됨"; return; }
-  d.updatedAt = Date.now(); const doc = { title: d.title || "", body: d.body || "", pinned: !!d.pinned, createdAt: d.createdAt, updatedAt: d.updatedAt };
+  if (!force && saved && saved.title === d.title && saved.body === d.body && (saved.bodyHtml || "") === (d.bodyHtml || "") && !!saved.pinned === !!d.pinned) { if (s) s.textContent = "저장됨"; return; }
+  d.updatedAt = Date.now(); const doc = { title: d.title || "", body: d.body || "", bodyHtml: d.bodyHtml || "", pinned: !!d.pinned, createdAt: d.createdAt, updatedAt: d.updatedAt };
   try { await api.saveMemo(d.id, doc); const copy = { ...doc, id: d.id }, i = state.memos.findIndex(m => m.id === d.id); if (i >= 0) state.memos[i] = copy; else state.memos.push(copy);
     if (s && memoUi.draft === d) s.textContent = "저장됨 " + new Date().toTimeString().slice(0, 5);
     const it = document.querySelector(`.memo-item[data-mid="${d.id}"]`);
@@ -2941,6 +2949,10 @@ let sheet = null;
 
 /* ---- 서식 있는 글 (굵게 · 글자색) ---- */
 const RT_COLORS = [["빨강","#E5383B"],["파랑","#2F7BFF"],["주황","#E8890C"],["초록","#1FA35C"]];
+const RT_HL = [["노랑","#FFF176"],["연두","#C5F5A0"],["분홍","#FFC9DE"],["하늘","#BDE6FF"]];
+const RT_SIZES = [["작게", 2, "small"], ["보통", 3, "medium"], ["크게", 5, "x-large"], ["제목", 6, "xx-large"]];
+const RT_SIZE_OK = new Set(["small", "medium", "large", "x-large", "xx-large"]);
+const FONT_SIZE_MAP = { 1: "small", 2: "small", 3: "medium", 4: "large", 5: "x-large", 6: "xx-large", 7: "xx-large" };
 const okColor = c => /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(String(c || "").trim());
 function plainToHtml(t) { return esc(t || "").replace(/\n/g, "<br>"); }
 function sanitizeHtml(html) {
@@ -2957,10 +2969,13 @@ function sanitizeHtml(html) {
       else if (tag === "U") el = document.createElement("u");
       else if (tag === "DIV" || tag === "P") el = document.createElement("div");
       else if (tag === "FONT" || tag === "SPAN") {
-        const c = n.getAttribute("color") || n.style.color, fw = n.style.fontWeight;
+        const c = n.getAttribute("color") || n.style.color, fw = n.style.fontWeight, bg = n.style.backgroundColor;
+        const fs = n.style.fontSize || FONT_SIZE_MAP[n.getAttribute("size")] || "";
         el = document.createElement("span");
         if (c && okColor(c)) el.style.color = c;
         if (fw === "bold" || +fw >= 600) el.style.fontWeight = "700";
+        if (bg && okColor(bg) && !/^rgba\(0, 0, 0, 0\)$/.test(bg) && bg !== "transparent") el.style.backgroundColor = bg;
+        if (RT_SIZE_OK.has(fs)) el.style.fontSize = fs;
         if (!el.getAttribute("style")) el = null;
       }
       if (el) { walk(n, el); dst.appendChild(el); } else walk(n, dst);
@@ -2973,10 +2988,12 @@ function readRich(el, obj, key) {
   if (!el.innerText.trim() && !el.querySelector("img")) { if (el.innerHTML) el.innerHTML = ""; obj[key] = ""; obj[key + "Html"] = ""; return; }
   obj[key] = el.innerText.replace(/\n{3,}/g, "\n\n").trim(); obj[key + "Html"] = sanitizeHtml(el.innerHTML);
 }
-function rtBox(id, placeholder, html = "", attrs = "") {
-  return `<div class="rt-wrap"><div class="rt-bar" role="toolbar" aria-label="글자 서식">
+function rtBox(id, placeholder, html = "", attrs = "", full = false) {
+  return `<div class="rt-wrap${full ? " rt-full" : ""}"><div class="rt-bar" role="toolbar" aria-label="글자 서식">
+      ${full ? RT_SIZES.map(([n, v]) => `<button type="button" data-rt="size" data-s="${v}" title="글씨 ${n}">${n}</button>`).join("") + `<span class="sep"></span>` : ""}
       <button type="button" data-rt="bold" title="굵게 (Ctrl+B)"><b>B</b></button><span class="sep"></span>
       ${RT_COLORS.map(([n,c]) => `<button type="button" class="sw" data-rt="color" data-c="${c}" title="${n}" aria-label="${n} 글자" style="background:${c}"></button>`).join("")}
+      ${full ? `<span class="sep"></span><span class="rt-lab">형광펜</span>` + RT_HL.map(([n, c]) => `<button type="button" class="sw hl" data-rt="hl" data-c="${c}" title="형광펜 ${n}" aria-label="형광펜 ${n}" style="background:${c}"></button>`).join("") : ""}
       <span class="sep"></span><button type="button" data-rt="clear" title="서식 지우기">서식 지우기</button></div>
     <div class="rte" contenteditable="true" ${id ? `id="${id}"` : ""} ${attrs} data-placeholder="${esc(placeholder)}">${html}</div></div>`;
 }
@@ -2989,6 +3006,8 @@ document.addEventListener("click", e => {
   try { document.execCommand("styleWithCSS", false, true); } catch {}
   if (b.dataset.rt === "bold") document.execCommand("bold");
   if (b.dataset.rt === "color") document.execCommand("foreColor", false, b.dataset.c);
+  if (b.dataset.rt === "hl") { if (!document.execCommand("hiliteColor", false, b.dataset.c)) document.execCommand("backColor", false, b.dataset.c); }
+  if (b.dataset.rt === "size") document.execCommand("fontSize", false, b.dataset.s);
   if (b.dataset.rt === "clear") document.execCommand("removeFormat");
   ed.dispatchEvent(new Event("input", { bubbles: true }));
 });
