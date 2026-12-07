@@ -2542,7 +2542,7 @@ function renderPat(soft) {
       <div class="pat-cols"><div style="min-width:0"><div class="pat-grid">${list.length ? list.map(p => `<button type="button" class="pat-card" data-pid="${esc(p.id)}">
           <div class="pat-thumb">${p.photos?.[0] ? `<img data-path="${esc(p.photos[0].asset)}" alt="">` : `<span class="muted">사진 없음</span>`}${(p.photos || []).length > 1 ? `<em>+${p.photos.length - 1}</em>` : ""}</div>
           <div class="pat-meta"><span class="chip type">${esc(p.pattern || "모양 미정")}</span><b>${esc(p.name || "종목 미정")}</b><small class="muted num">${esc(p.date || "")}</small></div>
-          ${p.src ? `<div class="pat-src">📖 ${esc(p.src)}</div>` : ""}<div class="pat-pv">${esc((p.body || "").trim().slice(0, 120))}</div></button>`).join("")
+<div class="pat-pv">${esc((p.body || "").trim().slice(0, 120))}</div></button>`).join("")
         : `<div class="card"><p class="muted" style="margin:0">${patUi.f ? "이 모양으로 정리한 게 없어요." : "아직 정리한 게 없어요. '＋ 새로 정리'로 첫 차트를 넣어 보세요."}</p></div>`}</div></div>${lecturePanel(patUi.f)}</div>`;
     fillImages(box);
     $("#pat-new").onclick = () => { const now = Date.now(); patUi.draft = { id: crypto.randomUUID(), kind: "pattern", pattern: patUi.f || "", src: "", date: defaultLeadDate(), name: "", body: "", learn: "", photos: [], createdAt: now, updatedAt: now }; patUi.sel = patUi.draft.id; renderPat(); window.scrollTo(0, 0); };
@@ -2555,8 +2555,7 @@ function renderPat(soft) {
     <div class="memo-bar"><button class="btn sm" type="button" id="pat-back">← 목록</button><span class="muted plan-state" id="pat-state">${saved ? "저장됨" : "아직 안 씀"}</span><span class="grow"></span><button class="btn sm danger" type="button" id="pat-del">삭제</button></div>
     <div class="pat-cols"><div class="pat-edit">
       <section class="card plan-sec">
-        <div class="fgrid2"><label class="f"><span>강의에서 말한 모양</span><input class="inp" data-pk="pattern" value="${esc(d.pattern || "")}" list="pat-names" placeholder="예: 박스권 돌파, W상승"></label>
-          <label class="f"><span>강의 출처</span><input class="inp" data-pk="src" value="${esc(d.src || "")}" placeholder="예: 2강 1:23:40, 4강 QNA, 9/14 매매일지"></label></div>
+        <label class="f"><span>강의에서 말한 모양</span><input class="inp" data-pk="pattern" value="${esc(d.pattern || "")}" list="pat-names" placeholder="예: 박스권 돌파, W상승"></label>
         <datalist id="pat-names">${[...new Set([...names, ...PAT_SUGGEST])].map(n => `<option value="${esc(n)}">`).join("")}</datalist>
         <div class="fgrid2"><label class="f"><span>날짜</span><input class="inp" type="date" data-pk="date" value="${esc(d.date || "")}"></label>
           <label class="f"><span>종목</span><input class="inp" data-pk="name" value="${esc(d.name || "")}" list="pat-stocks" placeholder="종목명"></label></div>
