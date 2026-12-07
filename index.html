@@ -323,6 +323,23 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
 .cal-stocks{display:flex;flex-wrap:wrap;gap:6px}
 .cal-stock{display:inline-flex;align-items:center;gap:4px;font-size:13px;padding:3px 8px;border-radius:8px;background:var(--surface-2)}
 @media (max-width:640px){.cal-grid{gap:3px}.cal-cell{min-height:70px;padding:5px}.cal-secs .sec-chip{font-size:10px;padding:0 4px}.cal-memo{display:none}.cal-top small{display:none}}
+.vid-cols{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+@media (max-width:999px){.vid-cols{grid-template-columns:1fr}}
+.vid-main{min-width:0}.vid-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.vid-frame{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;display:grid;place-items:center;color:#ccc}
+.vid-frame video,.vid-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.vid-frame .vid-empty,.vid-frame p{color:#ddd;text-align:center;padding:16px}.vid-frame a{color:#9cc4ff}
+.vid-empty{padding:28px;text-align:center}
+.vid-bar{display:flex;gap:8px;align-items:center;margin-top:8px}.vid-bar .inp{flex:1}
+.vid-mark-add{display:flex;gap:6px;flex-wrap:wrap}
+.vid-marks{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow-y:auto}
+.vid-mk{display:flex;gap:6px;align-items:center}.vid-mk .inp{flex:1;min-width:0;padding:6px 8px;font-size:13px}
+.vid-t{border:0;background:var(--accent-soft);color:var(--accent);font-weight:700;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12.5px}
+.vid-mk .x{border:0;background:none;color:var(--muted);cursor:pointer}
+.vid-alt{display:flex;gap:6px;flex-wrap:wrap}
+.vid-trades{display:flex;flex-direction:column;gap:4px}
+.vid-tr{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px}.vid-tr:hover{background:var(--surface-2)}.vid-tr span{margin-left:auto}
+.vid-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.vid-chips .chip{text-decoration:none}
 .plan-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.plan-nav .grow{flex:1}.plan-state{font-size:12.5px}
 .plan-cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:999px){.plan-cols{grid-template-columns:1fr}}
@@ -560,6 +577,7 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
     <a href="#log" data-view="log">매매기록</a>
     <a href="#plan" data-view="plan">매매 시나리오</a>
     <a href="#cal" data-view="cal">주도 섹터</a>
+    <a href="#video" data-view="video">매매 영상</a>
     <a href="#stats" data-view="stats">통계</a>
     <a href="#notes" data-view="notes">오답노트</a>
     <a href="#week" data-view="week">주간 평가</a>
@@ -603,6 +621,7 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
   <section id="view-plan" data-viewpane="plan" hidden></section>
   <!-- 주도주 복기 -->
   <section id="view-cal" data-viewpane="cal" hidden></section>
+  <section id="view-video" data-viewpane="video" hidden></section>
   <section id="view-lead" data-viewpane="lead" hidden></section>
   <!-- 돈의 흐름 -->
   <section id="view-flow" data-viewpane="flow" hidden></section>
@@ -918,7 +937,7 @@ function setStatus(msg, warn) {
 }
 
 /* ---------- 라우팅 ---------- */
-const VIEWS = ["log","plan","cal","stats","notes","week","memo","sectors","setup"];
+const VIEWS = ["log","plan","cal","video","stats","notes","week","memo","sectors","setup"];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "log";
   document.querySelectorAll("[data-viewpane]").forEach(p => p.hidden = p.dataset.viewpane !== v);
@@ -2282,6 +2301,121 @@ function renderCal(soft) {
   const memo = $("#cal-memo"); memo.oninput = () => calSave(sel, { flow: memo.value });
 }
 
+/* ---------- 매매 영상 (그날 plans 문서의 videos[]) ----------
+   영상 출처 3가지: 유튜브 '일부 공개' 링크(추천, 용량 무제한) / 짧은 클립 업로드(charts 버킷, 50MB 이하) / 내 컴퓨터 파일(올리지 않고 이 브라우저에서만 재생)
+   videos[{id, kind: yt|file|local, url?, asset?, name, title, marks[{t 초, note, tradeId?}]}] */
+const vidUi = { date: "", sel: "", localUrl: {} };
+let ytApi = null;
+function loadYt() { if (ytApi) return ytApi; ytApi = new Promise(res => { if (window.YT?.Player) return res(window.YT); window.onYouTubeIframeAPIReady = () => res(window.YT); const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(s); }); return ytApi; }
+function ytId(u) { const m = String(u || "").match(/(?:youtu\.be\/|v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/); return m ? m[1] : ""; }
+const fmtT = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+const vidPlayer = { kind: "", yt: null, el: null, time() { return this.kind === "yt" ? (this.yt?.getCurrentTime?.() || 0) : (this.el?.currentTime || 0); }, seek(t) { if (this.kind === "yt") { this.yt?.seekTo?.(t, true); this.yt?.playVideo?.(); } else if (this.el) { this.el.currentTime = t; this.el.play?.(); } } };
+function vidsOf(date) { return (planOf(date)?.videos || []).map(v => ({ ...v, marks: v.marks || [] })); }
+function saveVids(date, list) { calSave(date, { videos: list }); }
+function renderVideo(soft) {
+  const box = $("#view-video"); if (!box) return;
+  if (soft && box.contains(document.activeElement) && document.activeElement.matches("input,textarea,select")) return;
+  if (soft && box.dataset.ready && (vidPlayer.kind === "yt" ? vidPlayer.yt?.getPlayerState?.() === 1 : vidPlayer.el && !vidPlayer.el.paused)) return;  // 재생 중엔 다시 그리지 않음
+  if (!state.loaded) { box.innerHTML = `<div class="empty"><b>기록을 불러오는 중이에요</b></div>`; return; }
+  const keepT = vidPlayer.kind && vidPlayer.vid === vidUi.sel ? vidPlayer.time() : 0;   // 다시 그려도 보던 위치 유지
+  box.dataset.ready = "1";
+  if (!vidUi.date) vidUi.date = defaultLeadDate();
+  const date = vidUi.date, list = vidsOf(date), wd = "일월화수목금토"[new Date(date + "T00:00:00").getDay()];
+  if (!list.some(v => v.id === vidUi.sel)) vidUi.sel = list[0]?.id || "";
+  const v = list.find(x => x.id === vidUi.sel), tr = planTrades(date);
+  const recent = [...state.plans].filter(p => (p.videos || []).length).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 14);
+  const trName = id => { const t = tr.find(x => x.id === id); return t ? t.name + (t.c ? " " + signed(t.c.pnl) : "") : ""; };
+  box.innerHTML = `
+    <div class="section-head"><h2 class="grow">매매 영상</h2><span class="muted plan-state" id="cal-state"></span></div>
+    <div class="plan-nav">
+      <button class="btn sm" type="button" data-vd="-1" aria-label="이전 장">◀</button>
+      <input class="inp" type="date" id="vid-date" value="${esc(date)}" style="width:auto"><b>${esc(wd)}요일</b>
+      <button class="btn sm" type="button" data-vd="1" aria-label="다음 장">▶</button>
+      <button class="btn sm" type="button" id="vid-today">최근 장</button>
+    </div>
+    ${recent.length ? `<div class="sec-tabs">${recent.map(p => `<button type="button" data-vgo="${esc(p.date)}" aria-pressed="${p.date === date}">${esc(p.date.slice(5))}<small>영상 ${p.videos.length}</small></button>`).join("")}</div>` : ""}
+    <div class="vid-cols">
+      <div class="vid-main">
+        ${list.length > 1 ? `<div class="sec-filter" style="margin-bottom:8px">${list.map(x => `<button type="button" data-vsel="${esc(x.id)}" aria-pressed="${x.id === vidUi.sel}">${esc(x.title || x.name || "영상")}</button>`).join("")}</div>` : ""}
+        ${v ? `<div class="vid-frame" id="vid-frame"></div>
+          <div class="vid-bar"><input class="inp" id="vid-title" value="${esc(v.title || "")}" placeholder="영상 제목 (예: 오전 장 녹화)"><span class="muted" style="font-size:12px">${v.kind === "yt" ? "유튜브" : v.kind === "file" ? "올린 클립" : "내 컴퓨터 파일"}</span><button class="btn sm danger" type="button" id="vid-del">영상 빼기</button></div>`
+        : `<div class="card vid-empty"><b>이날 영상이 없어요</b><p class="muted" style="margin:6px 0 0">오른쪽에서 영상을 넣으면 여기서 보면서, 진입·청산 장면에 시각 표시를 남길 수 있어요.</p></div>`}
+      </div>
+      <aside class="vid-side">
+        ${v ? `<section class="card plan-sec"><h3>장면 표시</h3>
+          <div class="vid-mark-add"><button class="btn primary sm" type="button" id="vid-mark">＋ 지금 장면 표시</button>
+            <select class="inp" id="vid-mark-trade" style="width:auto;max-width:160px"><option value="">매매 연결 안 함</option>${tr.filter(t => !t.missed).map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select></div>
+          <div class="vid-marks">${v.marks.length ? [...v.marks].map((m, i) => ({ m, i })).sort((a, b) => a.m.t - b.m.t).map(({ m, i }) => `<div class="vid-mk"><button type="button" class="vid-t num" data-vt="${m.t}">${fmtT(m.t)}</button>
+              <input class="inp" data-vnote="${i}" value="${esc(m.note || "")}" placeholder="무슨 장면? (예: 1차 돌파 진입)">${m.tradeId ? `<span class="chip type" data-open="${esc(m.tradeId)}" style="cursor:pointer">${esc(trName(m.tradeId) || "매매")}</span>` : ""}<button type="button" class="x" data-vrm="${i}" aria-label="표시 지우기">✕</button></div>`).join("")
+            : `<p class="muted" style="margin:0;font-size:12.5px">영상을 보다가 진입·불타기·손절 장면에서 '＋ 지금 장면 표시'를 누르세요. 시각을 누르면 그 장면으로 가요.</p>`}</div></section>` : ""}
+        <section class="card plan-sec"><h3>영상 넣기</h3>
+          <label class="f"><span>유튜브 링크 (추천)</span><div class="sec-add" style="margin:0"><input class="inp" id="vid-yt" placeholder="https://youtu.be/…" inputmode="url"><button class="btn sm" type="button" id="vid-yt-add">넣기</button></div></label>
+          <p class="muted" style="margin:0;font-size:12px">녹화한 영상을 유튜브에 <b>일부 공개</b>로 올리면 길이·용량 제한 없이 볼 수 있어요. 링크를 아는 사람만 볼 수 있어요.</p>
+          <div class="vid-alt"><button class="btn sm" type="button" id="vid-up">짧은 클립 올리기 (50MB 이하)</button><button class="btn sm" type="button" id="vid-local">내 컴퓨터 파일로 보기</button></div>
+          <p class="muted" style="margin:0;font-size:12px">'내 컴퓨터 파일'은 올리지 않고 이 브라우저에서만 재생해요. 다시 볼 땐 같은 파일을 다시 골라야 하고, 표시한 장면은 저장돼요.</p>
+          <input type="file" id="vid-file-up" accept="video/*" hidden><input type="file" id="vid-file-local" accept="video/*" hidden><div class="uploading" id="vid-upst" hidden></div>
+        </section>
+        ${tr.length ? `<section class="card plan-sec"><h3>이날 매매</h3><div class="vid-trades">${tr.map(t => `<button type="button" class="vid-tr" data-open="${esc(t.id)}"><b>${esc(t.name)}</b>${t.fx?.entryTime ? `<small class="num muted">${esc(t.fx.entryTime.slice(0, 5))}</small>` : ""}<span class="num ${t.missed ? "" : cls(t.c?.pnl)}">${t.missed ? "놓침" : t.c ? signed(t.c.pnl) : "–"}</span></button>`).join("")}</div></section>` : ""}
+      </aside>
+    </div>`;
+  mountVideo(v, date, v && v.id === vidPlayer.vid ? keepT : 0);
+  const go = d => { vidUi.date = d; vidUi.sel = ""; renderVideo(); };
+  box.querySelectorAll("[data-vd]").forEach(b => b.onclick = () => { const d = new Date(date + "T00:00:00"); do d.setDate(d.getDate() + +b.dataset.vd); while (d.getDay() === 0 || d.getDay() === 6); go(wkYmd(d)); });
+  $("#vid-date").onchange = e => e.target.value && go(e.target.value);
+  $("#vid-today").onclick = () => go(defaultLeadDate());
+  box.querySelectorAll("[data-vgo]").forEach(b => b.onclick = () => go(b.dataset.vgo));
+  box.querySelectorAll("[data-vsel]").forEach(b => b.onclick = () => { vidUi.sel = b.dataset.vsel; renderVideo(); });
+  const upd = fn => { const l = vidsOf(date), x = l.find(y => y.id === vidUi.sel); if (!x) return; fn(x); saveVids(date, l); return x; };
+  if (v) {
+    $("#vid-title").oninput = e => upd(x => { x.title = e.target.value; });
+    $("#vid-del").onclick = async () => { if (!await confirmBox("영상 빼기", "이 영상과 표시한 장면을 지울까요?" + (v.kind === "yt" ? " (유튜브 영상 자체는 그대로예요)" : ""))) return;
+      const l = vidsOf(date).filter(x => x.id !== v.id); saveVids(date, l); if (v.kind === "file" && v.asset) { try { await api.removeImages([v.asset]); } catch {} } vidUi.sel = ""; renderVideo(); };
+    $("#vid-mark").onclick = () => { const t = Math.floor(vidPlayer.time()); const tid = $("#vid-mark-trade").value; upd(x => { x.marks.push({ t, note: "", ...(tid ? { tradeId: tid } : {}) }); }); renderVideo(); setTimeout(() => { const ins = [...box.querySelectorAll("[data-vnote]")]; const k = vidsOf(date).find(y => y.id === vidUi.sel).marks.length - 1; box.querySelector(`[data-vnote="${k}"]`)?.focus(); }, 30); };
+    box.querySelectorAll("[data-vt]").forEach(b => b.onclick = () => vidPlayer.seek(+b.dataset.vt));
+    box.querySelectorAll("[data-vnote]").forEach(el => el.oninput = () => upd(x => { x.marks[+el.dataset.vnote].note = el.value; }));
+    box.querySelectorAll("[data-vrm]").forEach(b => b.onclick = () => { upd(x => { x.marks.splice(+b.dataset.vrm, 1); }); renderVideo(); });
+  }
+  const add = item => { const l = vidsOf(date); l.push({ id: crypto.randomUUID(), title: "", marks: [], ...item }); saveVids(date, l); vidUi.sel = l[l.length - 1].id; renderVideo(); };
+  $("#vid-yt-add").onclick = () => { const u = $("#vid-yt").value.trim(), id = ytId(u); if (!id) { toast("유튜브 영상 주소를 넣어 주세요 (youtu.be/… 또는 youtube.com/watch?v=…)"); return; } add({ kind: "yt", url: u, name: "유튜브 영상" }); };
+  $("#vid-yt").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#vid-yt-add").click(); } };
+  $("#vid-up").onclick = () => $("#vid-file-up").click();
+  $("#vid-local").onclick = () => $("#vid-file-local").click();
+  $("#vid-file-up").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    if (f.size > 50 * 1024 * 1024) { toast(`파일이 ${Math.round(f.size / 1048576)}MB라 올릴 수 없어요. 50MB 이하만 돼요. 긴 영상은 유튜브 일부 공개로 올려 주세요`); return; }
+    const st = $("#vid-upst"); st.hidden = false; st.textContent = `올리는 중… (${Math.round(f.size / 1048576)}MB)`;
+    try { const ext = (f.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "mp4"; const path = `${api.uid()}/video/${crypto.randomUUID()}.${ext}`;
+      const { error } = await sb.storage.from("charts").upload(path, f, { contentType: f.type || "video/mp4", upsert: false }); if (error) throw error;
+      add({ kind: "file", asset: path, name: f.name }); toast("올렸어요"); }
+    catch (err) { st.hidden = true; toast(/size|large|limit/i.test(err?.message || "") ? "용량 제한에 걸렸어요. 유튜브 일부 공개를 이용해 주세요" : "올리지 못했어요: " + errMsg(err)); } };
+  $("#vid-file-local").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    const cur = vidsOf(date).find(x => x.id === vidUi.sel);
+    if (cur && cur.kind === "local" && !vidUi.localUrl[cur.id]) { vidUi.localUrl[cur.id] = URL.createObjectURL(f); upd(x => { x.name = f.name; }); renderVideo(); return; }
+    const id = crypto.randomUUID(); vidUi.localUrl[id] = URL.createObjectURL(f); const l = vidsOf(date); l.push({ id, kind: "local", name: f.name, title: "", marks: [] }); saveVids(date, l); vidUi.sel = id; renderVideo(); };
+}
+async function mountVideo(v, date, at = 0) {
+  const fr = $("#vid-frame"); vidPlayer.kind = ""; vidPlayer.yt = null; vidPlayer.el = null; vidPlayer.vid = v?.id || ""; if (!fr || !v) return;
+  if (v.kind === "yt") {
+    vidPlayer.kind = "yt"; fr.innerHTML = `<div id="vid-yt-el"></div>`;
+    try { const YT = await loadYt(); if (!$("#vid-yt-el")) return; vidPlayer.yt = new YT.Player("vid-yt-el", { videoId: ytId(v.url), playerVars: { rel: 0, modestbranding: 1, ...(at ? { start: Math.floor(at) } : {}) } }); }
+    catch { fr.innerHTML = `<p class="muted">유튜브 플레이어를 불러오지 못했어요. <a href="${esc(v.url)}" target="_blank" rel="noopener">유튜브에서 열기</a></p>`; }
+    return;
+  }
+  let src = "";
+  if (v.kind === "file") { const get = await api.urls([v.asset]); src = get(v.asset); }
+  if (v.kind === "local") src = vidUi.localUrl[v.id] || "";
+  if (!src) { fr.innerHTML = v.kind === "local" ? `<div class="vid-empty"><b>${esc(v.name || "영상 파일")}</b><p class="muted" style="margin:6px 0 10px">내 컴퓨터 파일은 저장되지 않아서 다시 골라야 해요. 표시한 장면은 남아 있어요.</p><button class="btn sm" type="button" onclick="document.getElementById('vid-file-local').click()">같은 파일 다시 고르기</button></div>` : `<p class="muted">영상을 불러오지 못했어요.</p>`; return; }
+  fr.innerHTML = `<video controls preload="metadata" playsinline src="${esc(src)}"></video>`; vidPlayer.kind = v.kind; vidPlayer.el = fr.querySelector("video"); if (at) vidPlayer.el.addEventListener("loadedmetadata", () => { vidPlayer.el.currentTime = at; }, { once: true });
+}
+// 복기 창: 그날 영상에서 이 매매에 연결한 장면
+function videoCard(d) {
+  const vs = d.date ? vidsOf(d.date) : []; if (!vs.length) return "";
+  const ms = vs.flatMap(v => v.marks.filter(m => m.tradeId === d.id).map(m => ({ v, m }))).sort((a, b) => a.m.t - b.m.t);
+  return `<div class="mkt-head"><b>매매 영상</b><span>${esc(d.date)} · 영상 ${vs.length}개 · <a href="#video" data-govid="${esc(d.date)}|">열기</a></span></div>
+    ${ms.length ? `<div class="vid-chips">${ms.map(({ v, m }) => `<a href="#video" class="chip" data-govid="${esc(d.date)}|${esc(v.id)}|${m.t}">▶ ${fmtT(m.t)} ${esc(m.note || "")}</a>`).join("")}</div>` : `<div class="mkt-empty">이 매매에 연결한 장면이 아직 없어요. 매매 영상 탭에서 장면을 표시할 때 이 종목을 고르면 여기 떠요.</div>`}`;
+}
+document.addEventListener("click", e => { const g = e.target.closest("[data-govid]"); if (!g) return; const [d, id, t] = g.dataset.govid.split("|"); vidUi.date = d; vidUi.sel = id || ""; const c = document.querySelector(".sheet-head [data-close]"); if (c) c.click();
+  if (t) { const tt = +t; const wait = setInterval(() => { if (vidPlayer.kind === "yt" ? vidPlayer.yt?.seekTo : vidPlayer.el) { clearInterval(wait); setTimeout(() => vidPlayer.seek(tt), vidPlayer.kind === "yt" ? 600 : 50); } }, 200); setTimeout(() => clearInterval(wait), 8000); } });
+
 /* ---------- 렌더: 섹터 ---------- */
 const secUi = { sel: (() => { try { return localStorage.getItem("tj-sector") || ""; } catch { return ""; } })(), sub: "news", stock: "", q: "", more: false };
 const liveCache = new Map(); // 종목명 → { data, at }
@@ -2743,7 +2877,7 @@ function mergePlanDocs(docs) {
     PLAN_TEXT.forEach(k => { const a = (out[k] || "").trim(), b = (d[k] || "").trim(); if (!a && b) out[k] = d[k]; else if (a && b && a !== b && !a.includes(b) && k !== "score") out[k] = out[k] + "\n" + d[k]; });
     ["maxLoss", "maxTrades"].forEach(k => { if (out[k] == null && d[k] != null) out[k] = d[k]; });
     const uni = (k, key) => { const have = new Set((out[k] || []).map(key)); (d[k] || []).forEach(x => { if (!have.has(key(x))) { (out[k] = out[k] || []).push(x); have.add(key(x)); } }); };
-    uni("stocks", x => x.name); uni("leaders", x => x.name); uni("leadSectors", x => x); uni("news", x => x.url); uni("photos", x => x.asset);
+    uni("stocks", x => x.name); uni("leaders", x => x.name); uni("leadSectors", x => x); uni("videos", x => x.id); uni("news", x => x.url); uni("photos", x => x.asset);
     out.createdAt = Math.min(out.createdAt || Infinity, d.createdAt || Infinity);
   }
   return out;
@@ -2923,7 +3057,7 @@ async function flushPlan(force) {
   clearTimeout(planUi.timer); planUi.timer = null;
   const p = planUi.draft; if (!p || !session) return;
   const saved = planOf(p.date);
-  const empty = !p.market.trim() && !p.good.trim() && !p.bad.trim() && !p.rules.trim() && !p.after.trim() && !p.stocks.length && !p.photos.length && !p.score && p.maxLoss == null && p.maxTrades == null && !(p.leaders || []).length && !(p.leadTheme || "").trim() && !(p.flow || "").trim() && !(p.news || []).length && !(p.leadSectors || []).length;
+  const empty = !p.market.trim() && !p.good.trim() && !p.bad.trim() && !p.rules.trim() && !p.after.trim() && !p.stocks.length && !p.photos.length && !p.score && p.maxLoss == null && p.maxTrades == null && !(p.leaders || []).length && !(p.leadTheme || "").trim() && !(p.flow || "").trim() && !(p.news || []).length && !(p.leadSectors || []).length && !(p.videos || []).length;
   if (!saved && empty) { const st = { set textContent(v) { ["#plan-state", "#lead-state", "#flow-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "아직 안 씀"; return; }
   if (!force && saved && JSON.stringify({ ...saved, updatedAt: 0 }) === JSON.stringify({ ...p, updatedAt: 0 })) { const st = { set textContent(v) { ["#plan-state", "#lead-state", "#flow-state"].forEach(q => { const e = $(q); if (e) e.textContent = v; }); } }; if (st) st.textContent = "저장됨"; return; }
   p.updatedAt = Date.now(); const doc = JSON.parse(JSON.stringify(p)); delete doc.id;
@@ -3255,6 +3389,7 @@ function openTrade(id, opts = {}) {
      <div class="sh-col sh-ctx" aria-label="그날 시장 정보">
       <p class="sh-col-h">그날 시장 정보</p>
       <div class="mkt" id="sh-plan" hidden></div>
+      <div class="mkt" id="sh-video" hidden></div>
       <div class="mkt" id="sh-us"></div>
       <div class="mkt" id="sh-news"></div>
       <div class="mkt" id="sh-mkt"></div>
@@ -3344,6 +3479,7 @@ function openTrade(id, opts = {}) {
     markAutoSeg($("#t-kind .kind-seg"), autoKind(d));
     renderTradeStrat(d);
     { const pc = planCard(d), pb = $("#sh-plan"); if (pb.dataset.k !== pc) { pb.dataset.k = pc; pb.innerHTML = pc; pb.hidden = !pc; } }
+    { const vc = videoCard(d), vb = $("#sh-video"); if (vb.dataset.k !== vc) { vb.dataset.k = vc; vb.innerHTML = vc; vb.hidden = !vc; } }
     const ak = autoKind(d), cap = tradeCap(d), kh = $("#t-kind-auto");
     if (kh) kh.textContent = !nm ? "" : cap != null ? `자동: ${ak} (당시 시총 ${capTxt(cap)})${stockKind(nm) && stockKind(nm) !== ak ? " · 직접 고른 분류가 먼저" : ""}` : "자동 분류: 당시 시총을 가져오는 중…";
     const st = $("#sh-title"); st.dataset.tipname = d.name || ""; st.classList.toggle("memo-dot", !!stockMemo(d.name || "")); st.tabIndex = stockMemo(d.name || "") ? 0 : -1;
@@ -3655,7 +3791,7 @@ function render() {
   const n = state.trades.filter(t => !t.missed).length, nm = state.trades.length - n;
   $("#countLabel").textContent = state.loaded ? `매매 ${n}건 기록됨${nm ? ` · 놓친 종목 ${nm}건` : ""}` : "기록을 불러오는 중";
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "log";
-  if (v === "log") renderLog(); if (v === "stats") renderStats(); if (v === "notes") renderNotes(); if (v === "sectors") renderSectors(); if (v === "plan") renderPlanView(true); if (v === "cal") renderCal(true); if (v === "lead") renderLead(true); if (v === "flow") renderFlow(true); if (v === "week") renderWeek(true); if (v === "memo") renderMemo(true); if (v === "setup") renderSetup();
+  if (v === "log") renderLog(); if (v === "stats") renderStats(); if (v === "notes") renderNotes(); if (v === "sectors") renderSectors(); if (v === "plan") renderPlanView(true); if (v === "cal") renderCal(true); if (v === "video") renderVideo(true); if (v === "lead") renderLead(true); if (v === "flow") renderFlow(true); if (v === "week") renderWeek(true); if (v === "memo") renderMemo(true); if (v === "setup") renderSetup();
 }
 
 /* ---------- 로그인 · 데이터 연결 ---------- */
