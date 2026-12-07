@@ -63,6 +63,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .brand b{font-size:17px;letter-spacing:-.02em}
 .brand span{font-size:12px;color:var(--muted)}
 @media (min-width:1000px) and (max-width:1599px){.brand span{display:none}}
+@media (max-width:1279px){.tabs a{padding:6px 7px;font-size:13px}}
 .topbar-in{max-width:1240px}
 .tabs{display:flex;gap:2px;background:var(--surface-2);padding:3px;border-radius:9px;overflow-x:auto;max-width:100%}
 .tabs a{padding:6px 10px;border-radius:7px;color:var(--muted);text-decoration:none;font-weight:600;font-size:13px;white-space:nowrap}
@@ -340,6 +341,15 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
 .vid-trades{display:flex;flex-direction:column;gap:4px}
 .vid-tr{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px}.vid-tr:hover{background:var(--surface-2)}.vid-tr span{margin-left:auto}
 .vid-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.vid-chips .chip{text-decoration:none}
+.pat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.pat-card{all:unset;box-sizing:border-box;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.pat-card:hover{border-color:var(--accent)}.pat-card:focus-visible{outline:2px solid var(--accent)}
+.pat-thumb{position:relative;aspect-ratio:16/9;background:var(--surface-2);display:grid;place-items:center;overflow:hidden}.pat-thumb img{width:100%;height:100%;object-fit:cover}
+.pat-thumb em{position:absolute;right:6px;bottom:6px;font-style:normal;font-size:11px;background:rgba(0,0,0,.6);color:#fff;border-radius:6px;padding:1px 6px}
+.pat-meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:10px 12px 0}.pat-meta b{font-size:14px}
+.pat-src{font-size:12px;color:var(--accent);padding:4px 12px 0}
+.pat-pv{font-size:12.5px;color:var(--muted);padding:4px 12px 12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pat-edit{display:flex;flex-direction:column;gap:12px;max-width:900px;margin:0 auto}
 .plan-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.plan-nav .grow{flex:1}.plan-state{font-size:12.5px}
 .plan-cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:999px){.plan-cols{grid-template-columns:1fr}}
@@ -582,6 +592,7 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
     <a href="#notes" data-view="notes">오답노트</a>
     <a href="#week" data-view="week">주간 평가</a>
     <a href="#memo" data-view="memo">메모</a>
+    <a href="#pat" data-view="pat">강의 복기</a>
     <a href="#sectors" data-view="sectors">섹터</a>
     <a href="#setup" data-view="setup">설정</a>
   </nav>
@@ -629,6 +640,7 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
   <section id="view-week" data-viewpane="week" hidden></section>
   <!-- 메모 -->
   <section id="view-memo" data-viewpane="memo" hidden></section>
+  <section id="view-pat" data-viewpane="pat" hidden></section>
 
   <!-- 통계 -->
   <section id="view-stats" data-viewpane="stats" hidden></section>
@@ -671,7 +683,7 @@ const PHOTO_PROMPTS = [
   {title:"매도 · 기타", q:"왜 여기서 팔았나 · 다시 보면 당시 가능했던 더 나은 판단은?"}
 ];
 
-const state = { caps: new Map(), memos: [], plans: [], sectors: [], us: new Map(), fills: [], fx: new Map(), coachReports: [], coachPeriod: (() => { try { return localStorage.getItem("tj-coach-period") || "90"; } catch { return "90"; } })(), market: new Map(), trades: [], weeks: [], cfg: {...DEFAULTS}, loaded: false, readOnly: false };
+const state = { caps: new Map(), memos: [], pats: [], plans: [], sectors: [], us: new Map(), fills: [], fx: new Map(), coachReports: [], coachPeriod: (() => { try { return localStorage.getItem("tj-coach-period") || "90"; } catch { return "90"; } })(), market: new Map(), trades: [], weeks: [], cfg: {...DEFAULTS}, loaded: false, readOnly: false };
 let sb = null, session = null;
 const urlCache = new Map();
 const api = {
@@ -697,7 +709,7 @@ const api = {
     state.weeks = w.data.map(r => ({ id: r.id, ...r.doc }));
     try { const cr = await sb.from("coach_reports").select("id, created_at, model, period, text").order("created_at", { ascending: false }).limit(12); if (!cr.error) state.coachReports = cr.data; } catch {}
     try { const m = await sb.from("market_days").select("date, data").order("date", { ascending: false }).limit(2000); if (!m.error) state.market = new Map(m.data.map(r => [r.date, r.data])); } catch {}
-    try { const mm = await all("memos", "id, doc"); if (!mm.error) { state.memos = mm.data.map(r => ({ ...r.doc, id: r.id })); state.memosMissing = false; } else state.memosMissing = /exist|find|relation/i.test(mm.error.message || ""); } catch {}
+    try { const mm = await all("memos", "id, doc"); if (!mm.error) { const all_ = mm.data.map(r => ({ ...r.doc, id: r.id })); state.memos = all_.filter(m => m.kind !== "pattern"); state.pats = all_.filter(m => m.kind === "pattern"); state.memosMissing = false; } else state.memosMissing = /exist|find|relation/i.test(mm.error.message || ""); } catch {}
     try { const pl = await all("plans", "id, doc"); if (!pl.error) { state.plans = pl.data.map(r => ({ ...r.doc, id: r.id })); state.plansMissing = false; } else state.plansMissing = /exist|find|relation/i.test(pl.error.message || ""); } catch {}
     try { const sc = await all("sectors", "id, doc"); if (!sc.error) state.sectors = sc.data.map(r => ({ id: r.id, ...r.doc, stocks: r.doc.stocks || [] })); else state.sectorsMissing = /exist|find|relation/i.test(sc.error.message || ""); } catch {}
     try { const cp = await sb.from("stock_caps").select("name, data"); state.caps = new Map(cp.error ? [] : cp.data.map(r => [r.name, r.data])); } catch { state.caps = new Map(); }
@@ -937,7 +949,7 @@ function setStatus(msg, warn) {
 }
 
 /* ---------- 라우팅 ---------- */
-const VIEWS = ["log","plan","cal","video","stats","notes","week","memo","sectors","setup"];
+const VIEWS = ["log","plan","cal","video","stats","notes","week","memo","pat","sectors","setup"];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "log";
   document.querySelectorAll("[data-viewpane]").forEach(p => p.hidden = p.dataset.viewpane !== v);
@@ -2416,6 +2428,115 @@ function videoCard(d) {
 document.addEventListener("click", e => { const g = e.target.closest("[data-govid]"); if (!g) return; const [d, id, t] = g.dataset.govid.split("|"); vidUi.date = d; vidUi.sel = id || ""; const c = document.querySelector(".sheet-head [data-close]"); if (c) c.click();
   if (t) { const tt = +t; const wait = setInterval(() => { if (vidPlayer.kind === "yt" ? vidPlayer.yt?.seekTo : vidPlayer.el) { clearInterval(wait); setTimeout(() => vidPlayer.seek(tt), vidPlayer.kind === "yt" ? 600 : 50); } }, 200); setTimeout(() => clearInterval(wait), 8000); } });
 
+/* ---------- 강의 복기 (memos 표에 doc.kind="pattern"으로 저장: 미모사 강의에서 말한 모양과 비슷하게 나온 차트 모음) ----------
+   doc = kind, pattern(모양 이름), src(강의 출처), date, name(종목), body(설명), learn(배운 점), photos[{asset,title,note,marks}], createdAt, updatedAt */
+const PAT_SUGGEST = ["박스권 돌파", "신고가 돌파", "단기 고점 라인 돌파(장대양봉)", "V자 돌파", "W상승", "M타점", "윗꼬리 먹는 양봉", "전날 윗꼬리 후 장대양봉", "VI 돌파", "상한가 말아 올리기", "종가베팅", "과대낙폭", "고점 재돌파", "장중 눌림"];
+const patUi = { f: "", sel: "", draft: null, timer: null };
+function patList() { return [...state.pats].filter(p => !patUi.f || p.pattern === patUi.f).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.updatedAt || 0) - (a.updatedAt || 0)); }
+function renderPat(soft) {
+  const box = $("#view-pat"); if (!box) return;
+  if (soft && box.contains(document.activeElement) && document.activeElement.matches("input,textarea,select")) return;
+  if (!state.loaded) { box.innerHTML = `<div class="empty"><b>기록을 불러오는 중이에요</b></div>`; return; }
+  if (patUi.sel && !state.pats.some(p => p.id === patUi.sel) && patUi.draft?.id !== patUi.sel) patUi.sel = "";
+  if (patUi.sel && patUi.draft?.id !== patUi.sel) patUi.draft = JSON.parse(JSON.stringify(state.pats.find(p => p.id === patUi.sel)));
+  const d = patUi.sel ? patUi.draft : null;
+  const counts = {}; state.pats.forEach(p => { if (p.pattern) counts[p.pattern] = (counts[p.pattern] || 0) + 1; });
+  const names = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+  if (!d) {
+    const list = patList();
+    box.innerHTML = `${state.memosMissing ? `<div class="notice warn">Supabase에 memos 표가 아직 없어서 저장할 수 없어요. setup.sql 맨 아래 '메모' 부분을 SQL Editor에서 실행해 주세요.</div>` : ""}
+      <div class="section-head"><h2 class="grow">강의 복기</h2><button class="btn primary" type="button" id="pat-new">＋ 새로 정리</button></div>
+      <p class="muted" style="margin:-4px 0 12px;font-size:13px">미모사 강의에서 말한 모양과 비슷한 차트가 나오면 모아 두는 곳이에요. 모양별로 쌓이면 같은 모양끼리 비교해 볼 수 있어요.</p>
+      ${names.length ? `<div class="sec-filter" style="margin-bottom:12px"><button type="button" data-pf="" aria-pressed="${!patUi.f}">전체 ${state.pats.length}</button>${names.map(n => `<button type="button" data-pf="${esc(n)}" aria-pressed="${patUi.f === n}">${esc(n)} ${counts[n]}</button>`).join("")}</div>` : ""}
+      <div class="pat-grid">${list.length ? list.map(p => `<button type="button" class="pat-card" data-pid="${esc(p.id)}">
+          <div class="pat-thumb">${p.photos?.[0] ? `<img data-path="${esc(p.photos[0].asset)}" alt="">` : `<span class="muted">사진 없음</span>`}${(p.photos || []).length > 1 ? `<em>+${p.photos.length - 1}</em>` : ""}</div>
+          <div class="pat-meta"><span class="chip type">${esc(p.pattern || "모양 미정")}</span><b>${esc(p.name || "종목 미정")}</b><small class="muted num">${esc(p.date || "")}</small></div>
+          ${p.src ? `<div class="pat-src">📖 ${esc(p.src)}</div>` : ""}<div class="pat-pv">${esc((p.body || "").trim().slice(0, 120))}</div></button>`).join("")
+        : `<div class="card"><p class="muted" style="margin:0">${patUi.f ? "이 모양으로 정리한 게 없어요." : "아직 정리한 게 없어요. '＋ 새로 정리'로 첫 차트를 넣어 보세요."}</p></div>`}</div>`;
+    fillImages(box);
+    $("#pat-new").onclick = () => { const now = Date.now(); patUi.draft = { id: crypto.randomUUID(), kind: "pattern", pattern: patUi.f || "", src: "", date: defaultLeadDate(), name: "", body: "", learn: "", photos: [], createdAt: now, updatedAt: now }; patUi.sel = patUi.draft.id; renderPat(); window.scrollTo(0, 0); };
+    box.querySelectorAll("[data-pf]").forEach(b => b.onclick = () => { patUi.f = b.dataset.pf; renderPat(); });
+    box.querySelectorAll("[data-pid]").forEach(b => b.onclick = () => { patUi.sel = b.dataset.pid; patUi.draft = null; renderPat(); window.scrollTo(0, 0); });
+    return;
+  }
+  const saved = state.pats.some(p => p.id === d.id);
+  box.innerHTML = `
+    <div class="memo-bar"><button class="btn sm" type="button" id="pat-back">← 목록</button><span class="muted plan-state" id="pat-state">${saved ? "저장됨" : "아직 안 씀"}</span><span class="grow"></span><button class="btn sm danger" type="button" id="pat-del">삭제</button></div>
+    <div class="pat-edit">
+      <section class="card plan-sec">
+        <div class="fgrid2"><label class="f"><span>강의에서 말한 모양</span><input class="inp" data-pk="pattern" value="${esc(d.pattern || "")}" list="pat-names" placeholder="예: 박스권 돌파, W상승"></label>
+          <label class="f"><span>강의 출처</span><input class="inp" data-pk="src" value="${esc(d.src || "")}" placeholder="예: 2강 1:23:40, 4강 QNA, 9/14 매매일지"></label></div>
+        <datalist id="pat-names">${[...new Set([...names, ...PAT_SUGGEST])].map(n => `<option value="${esc(n)}">`).join("")}</datalist>
+        <div class="fgrid2"><label class="f"><span>날짜</span><input class="inp" type="date" data-pk="date" value="${esc(d.date || "")}"></label>
+          <label class="f"><span>종목</span><input class="inp" data-pk="name" value="${esc(d.name || "")}" list="pat-stocks" placeholder="종목명"></label></div>
+        <datalist id="pat-stocks">${[...new Set([...tradedNames(), ...state.sectors.flatMap(s => s.stocks.map(x => x.name))])].map(n => `<option value="${esc(n)}">`).join("")}</datalist>
+        <label class="f"><span>강의 내용과 어디가 비슷했나</span><textarea class="inp" data-pk="body" rows="3" placeholder="강의에서 말한 조건(거래대금, 캔들, 위치)과 이 차트에서 실제로 보인 것">${esc(d.body || "")}</textarea></label>
+      </section>
+      <section class="card plan-sec"><h3>차트</h3>
+        <div class="lead-ph">${(d.photos || []).map((ph, j, arr) => `<article class="photo" data-pp="${j}">
+            <div class="photo-head"><span class="idx">${String(j + 1).padStart(2, "0")}</span>
+              <input value="${esc(ph.title || "")}" data-pptitle="${j}" placeholder="사진 제목 (예: 강의 화면, 내 차트 1분봉)">
+              <button class="icon-btn" type="button" data-ppact="up" ${j === 0 ? "disabled" : ""} aria-label="위로">↑</button>
+              <button class="icon-btn" type="button" data-ppact="down" ${j === arr.length - 1 ? "disabled" : ""} aria-label="아래로">↓</button>
+              <button class="icon-btn" type="button" data-ppact="draw">✎ 그리기</button>
+              <button class="icon-btn" type="button" data-ppact="rm">삭제</button></div>
+            <button class="photo-img" type="button" data-ppact="zoom"><span class="mk-wrap"><img data-path="${esc(ph.asset)}" alt="${esc(ph.title || "차트")}"><svg class="mk" aria-hidden="true"></svg></span></button>
+            <textarea class="inp" data-ppnote="${j}" placeholder="이 사진에서 볼 것">${esc(ph.note || "")}</textarea></article>`).join("")}
+          <button type="button" class="lead-ph-add" id="pat-pick">＋ 사진 넣기 · 이 화면에서 Ctrl+V 또는 여기를 눌러 고르기 (강의 화면 캡처와 내 차트를 나란히 넣으면 비교하기 좋아요)</button>
+          <input type="file" id="pat-file" accept="image/*" multiple hidden></div>
+      </section>
+      <section class="card plan-sec"><label class="f"><span>배운 점 · 다음에 볼 것</span><textarea class="inp" data-pk="learn" rows="2" placeholder="예: 박스 하단을 깨지 않고 거래대금이 다시 붙을 때가 진짜 돌파였다">${esc(d.learn || "")}</textarea></label></section>
+    </div>`;
+  fillImages(box); autosizeAll(box);
+  const back = async () => { await flushPat(); patUi.sel = ""; patUi.draft = null; renderPat(); window.scrollTo(0, 0); };
+  $("#pat-back").onclick = back;
+  $("#pat-del").onclick = async () => { if (saved && !await confirmBox("삭제", "이 정리를 지울까요? 사진도 같이 지워져요.")) return; clearTimeout(patUi.timer);
+    try { if (saved) await api.deleteMemo(d.id); state.pats = state.pats.filter(p => p.id !== d.id); try { await api.removeImages((d.photos || []).map(x => x.asset)); } catch {} patUi.sel = ""; patUi.draft = null; renderPat(); } catch (err) { toast(errMsg(err)); } };
+  box.querySelectorAll("[data-pk]").forEach(el => el.oninput = () => { d[el.dataset.pk] = el.value; if (el.tagName === "TEXTAREA") autosize(el); queuePat(); });
+  box.querySelectorAll("[data-pptitle]").forEach(el => el.oninput = () => { d.photos[+el.dataset.pptitle].title = el.value; queuePat(); });
+  box.querySelectorAll("[data-ppnote]").forEach(el => el.oninput = () => { d.photos[+el.dataset.ppnote].note = el.value; autosize(el); queuePat(); });
+  box.querySelectorAll("article.photo[data-pp]").forEach(a => { const ph = d.photos[+a.dataset.pp]; ph.marks = ph.marks || []; bindMarks(a.querySelector("img"), a.querySelector("svg.mk"), ph.marks); });
+  box.querySelectorAll("[data-ppact]").forEach(b => b.onclick = async () => {
+    const j = +b.closest("[data-pp]").dataset.pp, arr = d.photos, act = b.dataset.ppact;
+    if (act === "zoom") return lightbox(arr.map(x => ({ ...x, title: x.title || `${d.pattern || ""} ${d.name || ""}`.trim(), marks: x.marks || [] })), j);
+    if (act === "draw") return drawEditor(arr[j], () => { queuePat(true); renderPat(); });
+    if (act === "up" && j > 0) [arr[j - 1], arr[j]] = [arr[j], arr[j - 1]];
+    if (act === "down" && j < arr.length - 1) [arr[j + 1], arr[j]] = [arr[j], arr[j + 1]];
+    if (act === "rm") { if (!await confirmBox("사진 삭제", "이 사진과 설명을 지울까요?")) return; const [ph] = arr.splice(j, 1); try { await api.removeImages([ph.asset]); } catch {} }
+    queuePat(true); renderPat();
+  });
+  $("#pat-pick").onclick = () => $("#pat-file").click();
+  $("#pat-file").onchange = e => { patFiles([...e.target.files]); e.target.value = ""; };
+}
+async function patFiles(files) {
+  const d = patUi.draft; if (!files.length || !d) return; toast(`사진 올리는 중… (${files.length})`);
+  for (const f of files) {
+    try { const blob = await shrink(f); let type = blob.type || f.type; if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(type)) type = "image/png"; d.photos.push({ asset: await api.upload(blob, type), title: "", note: "", marks: [] }); }
+    catch { toast("사진을 올리지 못했어요. 다시 시도해 주세요"); }
+  }
+  await flushPat(true); if (location.hash === "#pat" && patUi.draft === d) renderPat();
+}
+document.addEventListener("paste", e => {
+  if (sheet || !session || location.hash !== "#pat" || !patUi.draft || document.querySelector(".modal-wrap")) return;
+  const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === "file" && i.type.startsWith("image/")).map(i => i.getAsFile()).filter(Boolean);
+  if (files.length) { e.preventDefault(); patFiles(files); }
+});
+function queuePat(now) { const s = $("#pat-state"); if (s) s.textContent = "저장 중…"; clearTimeout(patUi.timer); patUi.timer = setTimeout(() => flushPat(), now ? 50 : 900); }
+async function flushPat(force) {
+  clearTimeout(patUi.timer); patUi.timer = null;
+  const d = patUi.draft; if (!d || !session) return;
+  const saved = state.pats.find(p => p.id === d.id), s = $("#pat-state");
+  const empty = !(d.pattern || "").trim() && !(d.name || "").trim() && !(d.body || "").trim() && !(d.learn || "").trim() && !(d.src || "").trim() && !(d.photos || []).length;
+  if (!saved && empty) { if (s) s.textContent = "아직 안 씀"; return; }
+  if (!force && saved && JSON.stringify({ ...saved, updatedAt: 0 }) === JSON.stringify({ ...d, updatedAt: 0 })) { if (s) s.textContent = "저장됨"; return; }
+  d.updatedAt = Date.now(); const doc = JSON.parse(JSON.stringify(d)); delete doc.id; doc.kind = "pattern";
+  try { await api.saveMemo(d.id, doc); const copy = JSON.parse(JSON.stringify(d)), i = state.pats.findIndex(p => p.id === d.id); if (i >= 0) state.pats[i] = copy; else state.pats.push(copy);
+    if (s && patUi.draft === d) s.textContent = "저장됨 " + new Date().toTimeString().slice(0, 5); }
+  catch (err) { if (s) s.textContent = "저장 안 됨"; toast(/memos|relation|exist|find/i.test(err?.message || "") ? "Supabase에 memos 표를 먼저 만들어 주세요 (setup.sql 맨 아래)" : errMsg(err)); }
+}
+window.addEventListener("hashchange", () => { if (location.hash !== "#pat") flushPat(); });
+window.addEventListener("beforeunload", () => { if (patUi.timer) flushPat(); });
+
 /* ---------- 렌더: 섹터 ---------- */
 const secUi = { sel: (() => { try { return localStorage.getItem("tj-sector") || ""; } catch { return ""; } })(), sub: "news", stock: "", q: "", more: false };
 const liveCache = new Map(); // 종목명 → { data, at }
@@ -3791,7 +3912,7 @@ function render() {
   const n = state.trades.filter(t => !t.missed).length, nm = state.trades.length - n;
   $("#countLabel").textContent = state.loaded ? `매매 ${n}건 기록됨${nm ? ` · 놓친 종목 ${nm}건` : ""}` : "기록을 불러오는 중";
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "log";
-  if (v === "log") renderLog(); if (v === "stats") renderStats(); if (v === "notes") renderNotes(); if (v === "sectors") renderSectors(); if (v === "plan") renderPlanView(true); if (v === "cal") renderCal(true); if (v === "video") renderVideo(true); if (v === "lead") renderLead(true); if (v === "flow") renderFlow(true); if (v === "week") renderWeek(true); if (v === "memo") renderMemo(true); if (v === "setup") renderSetup();
+  if (v === "log") renderLog(); if (v === "stats") renderStats(); if (v === "notes") renderNotes(); if (v === "sectors") renderSectors(); if (v === "plan") renderPlanView(true); if (v === "cal") renderCal(true); if (v === "video") renderVideo(true); if (v === "lead") renderLead(true); if (v === "flow") renderFlow(true); if (v === "week") renderWeek(true); if (v === "memo") renderMemo(true); if (v === "pat") renderPat(true); if (v === "setup") renderSetup();
 }
 
 /* ---------- 로그인 · 데이터 연결 ---------- */
