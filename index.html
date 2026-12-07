@@ -349,7 +349,16 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
 .pat-meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:10px 12px 0}.pat-meta b{font-size:14px}
 .pat-src{font-size:12px;color:var(--accent);padding:4px 12px 0}
 .pat-pv{font-size:12.5px;color:var(--muted);padding:4px 12px 12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.pat-edit{display:flex;flex-direction:column;gap:12px;max-width:900px;margin:0 auto}
+.pat-edit{display:flex;flex-direction:column;gap:12px;min-width:0}
+.pat-cols{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+@media (max-width:999px){.pat-cols{grid-template-columns:1fr}}
+.lec-panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;position:sticky;top:76px;max-height:calc(100dvh - 96px);overflow-y:auto}
+@media (max-width:999px){.lec-panel{position:static;max-height:none}}
+.lec-h{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}.lec-h b{font-size:15px}.lec-h span{font-size:11.5px}
+.lec-note{border-top:1px solid var(--line);padding:6px 0}.lec-note summary{cursor:pointer;font-weight:700;font-size:13.5px;padding:3px 0}
+.lec-hit .lec-note summary{color:var(--accent)}
+.lec-note ul{margin:6px 0 4px;padding-left:18px;font-size:13px;line-height:1.6}.lec-note li{margin-bottom:3px}
+.lec-src{font-size:11.5px;color:var(--muted)}
 .plan-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.plan-nav .grow{flex:1}.plan-state{font-size:12.5px}
 .plan-cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:999px){.plan-cols{grid-template-columns:1fr}}
@@ -2428,6 +2437,88 @@ function videoCard(d) {
 document.addEventListener("click", e => { const g = e.target.closest("[data-govid]"); if (!g) return; const [d, id, t] = g.dataset.govid.split("|"); vidUi.date = d; vidUi.sel = id || ""; const c = document.querySelector(".sheet-head [data-close]"); if (c) c.click();
   if (t) { const tt = +t; const wait = setInterval(() => { if (vidPlayer.kind === "yt" ? vidPlayer.yt?.seekTo : vidPlayer.el) { clearInterval(wait); setTimeout(() => vidPlayer.seek(tt), vidPlayer.kind === "yt" ? 600 : 50); } }, 200); setTimeout(() => clearInterval(wait), 8000); } });
 
+// 강의 노트: 프로젝트의 미모사 자료(강의 정리 갈무리 3~6강 Q&A, 강사 공지)를 모양별로 요약. 원문이 아니라 요약이며 출처를 함께 적음
+const LECTURE_NOTES = [
+  { t: "공통 · 분봉 거래대금 기준", k: ["거래대금", "공통"], p: [
+    "보통 시장: 1분당 40억 전후 이상이 연속으로 터지는 종목만 매매.",
+    "대금이 마른 하락장: 1분 30억 전후(25~35억)까지 낮춰도 되지만, 20억 이하는 주가 신뢰성이 없어 매매하지 않음.",
+    "횡보할 땐 40억이 안 돼도 괜찮지만, 위로 발산하는 파동에서는 반드시 1분 40억 이상이어야 타점으로 인정.",
+    "주도주는 대금이 꾸준히 몰리며 우상향 추세를 만드는 종목. 순식간에 올렸다 꽂는 종목은 주도주가 아님.",
+    "시총·대금이 작은 소형주는 소수 자금으로 움직여 기술적 분석이 안 통함. 소액 연습도 주도주로."], s: "강의 정리 갈무리 · 3강 Q&A" },
+  { t: "박스권 돌파", k: ["박스", "차곡차곡"], p: [
+    "긴 횡보 뒤 위로 발산하는 구간을 매매.",
+    "전고점 대비 -4.5%쯤 급락한 직후 바로 재돌파를 시도하면 피하고, 시간이 지나 천천히 매물대를 소화하며 올라올 때 접근.",
+    "정석 돌파 = 깊게 빠졌더라도 분 단위로 차곡차곡 움직이거나, 윗꼬리로 2~3번 상승 시도하며 물량을 받아준 박스를 뚫는 것."], s: "강의 정리 갈무리 · 3강·4강 Q&A" },
+  { t: "신고가 인접 · 신고가 돌파", k: ["신고가"], p: [
+    "완전한 고점(신고가) 바로 밑 가격대에서 횡보하다 상승 시도할 때, 신고가 돌파를 예상하고 진입.",
+    "신고가와 거리가 먼 바닥권은 제외.",
+    "52주 신고가는 캔들 모양과 상관없이 52주 동안 가장 비쌌던 가격 자체가 기준.",
+    "이슈 있는 종목에 거래대금이 몰려 일봉 신고가를 뚫으면, 지수가 빠지거나 횡보해도 그 종목을 주도주로 보고 매매."], s: "강의 정리 갈무리 · 3강·5강 Q&A, 공지 'M타점과 W상승 추가 설명'" },
+  { t: "단기 고점 라인 돌파 (장대양봉)", k: ["단기 고점", "장대양봉", "매물대"], p: [
+    "신고가가 아니라 매물대 밑 일봉 위치라도, 큰 거래대금 + 좋은 이슈가 붙으면 단기 고점 라인을 뚫으며 장대양봉이 나올 수 있음.",
+    "고점 라인·매물대 가격을 정확히 계산할 필요는 없고 차트에서 보이는 대략적인 가격대로 봄.",
+    "무조건은 아님. 매물대 압력을 뚫을 '꾸준한 1분 거래대금'과 매수 명분(최근 강했던 테마, 좋은 뉴스)이 있어야 함.",
+    "명분이 없으면 돌파해도 분봉이 오락가락하거나 돌파 후 하락하는 경우가 많음."], s: "공지 '신고가가 아닌 일봉에서 단기 고점 라인을 돌파하며 장대 양봉이 나올 수 있는 차트'" },
+  { t: "V자 돌파 (매매하지 않음)", k: ["V자", "v자", "V 자"], p: [
+    "깊게 빠졌다가 매물 소화 없이 급하게 바로 돌파하는 흐름은 왼쪽 물량 부담으로 매물 맞고 급락할 위험이 커서 매매하지 않음.",
+    "같은 자리라도 차곡차곡 물량을 소화한 박스 돌파면 매매 가능 (박스권 돌파 참고)."], s: "강의 정리 갈무리 · 4강 Q&A" },
+  { t: "M타점", k: ["M타점", "M 타점", "수렴"], p: [
+    "주가 파동이 컸다가 한 곳으로 수렴한 뒤, 한 지점에서 단기 급등하는 원리.",
+    "수렴 후 발산하는 양봉에 진입.",
+    "양봉 뒤 음봉이 짧으면 다시 말아 올릴 가능성이 높아 버티고, 음봉이 길어지면 절반 또는 전량 손절.",
+    "일반 종목 장중 매매용. 삼성전자·하이닉스 같은 초대형주는 장중 변동폭이 작아 종가베팅이 더 수월."], s: "강의 정리 갈무리 · 3강·4강 Q&A, 공지 'M타점과 W상승 추가 설명'" },
+  { t: "W상승", k: ["W상승", "W 상승", "W패턴"], p: [
+    "매매법이라기보다 '이 종목은 이런 패턴으로 오르는구나'를 보는 관점.",
+    "올라갔다 내렸다를 반복하는 패턴을 보고 눌림에서 매수를 받거나, 아무 데서나 손절 나가지 않게 하는 용도."], s: "공지 'M타점과 W상승 추가 설명'" },
+  { t: "윗꼬리 · 윗꼬리 먹는 양봉", k: ["윗꼬리"], p: [
+    "윗꼬리를 일부러 기다리지 않고, 돌파 시도 때 일단 매수.",
+    "진입 뒤 윗꼬리가 길게 달리면 절반 또는 전량 손절.",
+    "그 뒤 윗꼬리 물량을 다시 먹어 올리는 양봉이 나오면 단기 상승 확률이 높아 재매수 자리.",
+    "일봉 위치가 중요: 쉬지 않고 급등한 고점의 윗꼬리는 상승 피날레일 확률이 높고, 전고점을 막 돌파하는 초기 윗꼬리는 매물 소화 과정일 수 있음."], s: "강의 정리 갈무리 · 4강·5강 Q&A" },
+  { t: "VI 발산 대응", k: ["VI", "vi"], p: [
+    "VI 직전에 큰 매도 물량이 계속 쏟아지며 체결을 막는 일이 3번 이상 반복되면 실망 매물이 나올 수 있어, 먼저 절반 매도."], s: "강의 정리 갈무리 · 3강 Q&A" },
+  { t: "상한가 매수", k: ["상한가"], p: [
+    "상한가에 붙어 잔량이 쌓인 뒤 주문하면 체결이 안 됨.",
+    "상한가 근처에서 오가다 큰 매수 물량이 빠르게 말아 올릴 때 같이 시장가로 주문해야 체결.",
+    "장중 20% 초반까지 오른 종목은 상한가까지 7~10%가 남아 진입 가능하지만, 25% 이상 급등한 뒤엔 남은 폭보다 하락 위험이 커서 장중 매수 지양."], s: "강의 정리 갈무리 · 3강·4강 Q&A" },
+  { t: "파동 3번 실패 후 추세 유지 (오후장 매집)", k: ["파동", "매집", "오후"], p: [
+    "돌파 후 밀리는 파동이 2~3번 반복되면 '위로 갈 생각이 없구나'로 판단.",
+    "그런데 밀려도 추세가 꺾이지 않고 오후장까지 유지하며 다시 돌파 시도하면, 장중에 수익을 안 주고 물량을 천천히 모은 것. 오후장 돌파 후 다음 날 갭상승까지 노려볼 수 있는 강한 패턴."], s: "강의 정리 갈무리 · 4강 Q&A" },
+  { t: "상승 피날레", k: ["피날레", "3파동", "장대양봉 3"], p: [
+    "주도주급 세력주는 장대양봉이 3번 연속 나오는 시점에 피날레가 잘 나오고, 보통 장 초반부터 빠르게 시세를 냄.",
+    "갭이 보합 근처면 장 초반 적극 매매 가능, 갭이 7~10% 이상 높게 뜨면 꺾일 위험이 큼 (우량주는 다름)."], s: "강의 정리 갈무리 · 5강 Q&A" },
+  { t: "고점 재돌파 · 추격", k: ["재돌파", "추격"], p: [
+    "가파르게 오른 분봉의 중간·후반에 추가매수하지 않음.",
+    "고점 재돌파는 조정 뒤 거래량이 다시 붙을 때까지 관망."], s: "4강 QNA 게시판 (매매복기 지침 요약)" },
+  { t: "장중 눌림", k: ["눌림"], p: [
+    "장중 눌림 매매는 승률이 낮아 배제.",
+    "할 종목이 없으면 관망도 매매."], s: "QNA6강, QNA3강 (매매복기 지침 요약)" },
+  { t: "종가베팅 기본 틀", k: ["종가", "종배"], p: [
+    "① NXT 당일 주도주: 분봉 추세가 아래로 꺾이면 안 됨. 저녁 8시 전 매수 → 다음 날 8시~8시 50분에 오르면 익절, 내리면 손절. 상승이 2% 정도로 미미하면 9시 정규장까지 기다려 봄.",
+    "② 당일 주도주는 아니지만 거래대금이 크게 터지며 일봉 신고가를 돌파한 NXT 종목: ①과 같은 방식.",
+    "③ 일봉상 연속 상승하는 KRX 주도주만 종가베팅. 다음 날 갭 4% 이상이면 분할 익절, 7% 이상이면 전량 매도, 마이너스 출발이면 시가에 전량 매도.",
+    "고점 대비 3분의 2 이상 가격을 지키며 횡보해야 다음 날 고점 돌파 때 매수세가 붙음. 그 아래로 깨진 횡보는 하지 않음.",
+    "연속 상승으로 관심이 커지면 평소보다 비중을 올림 (-4~5% 손실을 감당할 정도)."], s: "공지 '5강 중요 설명 - 종가베팅 기본이 되는 매매 틀', 강의 정리 갈무리 · 5강 Q&A" },
+  { t: "과대낙폭 · 낙주", k: ["낙폭", "낙주"], p: [
+    "진짜 주도주(대금이 꾸준히 크게 터지며 며칠 연속 우상향)만 대상. 하루 이틀 반짝한 당일 주도주는 급락해도 하지 않음.",
+    "가능: 연속 상한가 등 강한 이슈로 시장이 아는 종목이 몇 분 만에 투매성 급락할 때.",
+    "불가: 실적 실망 매물, 차익실현으로 차근차근 내리는 경우.",
+    "반등이 빨라 풀비중을 채우기 어려우니 마음 편한 비중으로."], s: "강의 정리 갈무리 · 6강 Q&A" },
+  { t: "공통 · 비중과 손절", k: ["비중", "손절", "분할", "물타기"], p: [
+    "돌파 승률이 높으면 첫 캔들에 50%, 잔손절이 많으면 33% 분할 진입 후 시세가 나올 때 채워 손익비를 완성.",
+    "분할 비율은 예수금 대비가 아니라 '손절을 마음 편하게 할 수 있는 금액' 기준.",
+    "물타기(평단 낮추는 추가매수)는 손익비를 망가뜨리는 최악의 습관.",
+    "손절 라인 이탈 시 최소 절반은 즉시 손절. 일일 최대 손실 금액에 닿으면 그날 매매 중단."], s: "강의 정리 갈무리 · 4~6강 Q&A, 공지 '33% 50% 분할 매수 금액에 대한 기준'" }
+];
+const normPat = s => String(s || "").replace(/\s+/g, "").toLowerCase();
+function notesFor(pattern) { const n = normPat(pattern); if (!n) return []; return LECTURE_NOTES.filter(x => x.k.some(k => n.includes(normPat(k)) || normPat(k).includes(n) && n.length >= 2)); }
+function noteHtml(x, open) { return `<details class="lec-note"${open ? " open" : ""}><summary>${esc(x.t)}</summary><ul>${x.p.map(p => `<li>${esc(p)}</li>`).join("")}</ul><div class="lec-src">출처: ${esc(x.s)}</div></details>`; }
+function lecturePanel(pattern) {
+  const hit = notesFor(pattern), rest = LECTURE_NOTES.filter(x => !hit.includes(x));
+  return `<aside class="lec-panel"><div class="lec-h"><b>강의에서 말한 내용</b><span class="muted">미모사 자료 요약 · 본인 말 아님</span></div>
+    ${hit.length ? `<div class="lec-hit">${hit.map(x => noteHtml(x, true)).join("")}</div>` : pattern ? `<p class="muted" style="margin:0 0 8px;font-size:12.5px">'${esc(pattern)}'에 맞는 요약이 없어요. 아래에서 골라 보세요.</p>` : ""}
+    <div class="lec-rest">${hit.length ? `<p class="muted" style="margin:8px 0 4px;font-size:12px">다른 모양</p>` : ""}${rest.map(x => noteHtml(x, false)).join("")}</div></aside>`;
+}
 /* ---------- 강의 복기 (memos 표에 doc.kind="pattern"으로 저장: 미모사 강의에서 말한 모양과 비슷하게 나온 차트 모음) ----------
    doc = kind, pattern(모양 이름), src(강의 출처), date, name(종목), body(설명), learn(배운 점), photos[{asset,title,note,marks}], createdAt, updatedAt */
 const PAT_SUGGEST = ["박스권 돌파", "신고가 돌파", "단기 고점 라인 돌파(장대양봉)", "V자 돌파", "W상승", "M타점", "윗꼬리 먹는 양봉", "전날 윗꼬리 후 장대양봉", "VI 돌파", "상한가 말아 올리기", "종가베팅", "과대낙폭", "고점 재돌파", "장중 눌림"];
@@ -2448,11 +2539,11 @@ function renderPat(soft) {
       <div class="section-head"><h2 class="grow">강의 복기</h2><button class="btn primary" type="button" id="pat-new">＋ 새로 정리</button></div>
       <p class="muted" style="margin:-4px 0 12px;font-size:13px">미모사 강의에서 말한 모양과 비슷한 차트가 나오면 모아 두는 곳이에요. 모양별로 쌓이면 같은 모양끼리 비교해 볼 수 있어요.</p>
       ${names.length ? `<div class="sec-filter" style="margin-bottom:12px"><button type="button" data-pf="" aria-pressed="${!patUi.f}">전체 ${state.pats.length}</button>${names.map(n => `<button type="button" data-pf="${esc(n)}" aria-pressed="${patUi.f === n}">${esc(n)} ${counts[n]}</button>`).join("")}</div>` : ""}
-      <div class="pat-grid">${list.length ? list.map(p => `<button type="button" class="pat-card" data-pid="${esc(p.id)}">
+      <div class="pat-cols"><div style="min-width:0"><div class="pat-grid">${list.length ? list.map(p => `<button type="button" class="pat-card" data-pid="${esc(p.id)}">
           <div class="pat-thumb">${p.photos?.[0] ? `<img data-path="${esc(p.photos[0].asset)}" alt="">` : `<span class="muted">사진 없음</span>`}${(p.photos || []).length > 1 ? `<em>+${p.photos.length - 1}</em>` : ""}</div>
           <div class="pat-meta"><span class="chip type">${esc(p.pattern || "모양 미정")}</span><b>${esc(p.name || "종목 미정")}</b><small class="muted num">${esc(p.date || "")}</small></div>
           ${p.src ? `<div class="pat-src">📖 ${esc(p.src)}</div>` : ""}<div class="pat-pv">${esc((p.body || "").trim().slice(0, 120))}</div></button>`).join("")
-        : `<div class="card"><p class="muted" style="margin:0">${patUi.f ? "이 모양으로 정리한 게 없어요." : "아직 정리한 게 없어요. '＋ 새로 정리'로 첫 차트를 넣어 보세요."}</p></div>`}</div>`;
+        : `<div class="card"><p class="muted" style="margin:0">${patUi.f ? "이 모양으로 정리한 게 없어요." : "아직 정리한 게 없어요. '＋ 새로 정리'로 첫 차트를 넣어 보세요."}</p></div>`}</div></div>${lecturePanel(patUi.f)}</div>`;
     fillImages(box);
     $("#pat-new").onclick = () => { const now = Date.now(); patUi.draft = { id: crypto.randomUUID(), kind: "pattern", pattern: patUi.f || "", src: "", date: defaultLeadDate(), name: "", body: "", learn: "", photos: [], createdAt: now, updatedAt: now }; patUi.sel = patUi.draft.id; renderPat(); window.scrollTo(0, 0); };
     box.querySelectorAll("[data-pf]").forEach(b => b.onclick = () => { patUi.f = b.dataset.pf; renderPat(); });
@@ -2462,7 +2553,7 @@ function renderPat(soft) {
   const saved = state.pats.some(p => p.id === d.id);
   box.innerHTML = `
     <div class="memo-bar"><button class="btn sm" type="button" id="pat-back">← 목록</button><span class="muted plan-state" id="pat-state">${saved ? "저장됨" : "아직 안 씀"}</span><span class="grow"></span><button class="btn sm danger" type="button" id="pat-del">삭제</button></div>
-    <div class="pat-edit">
+    <div class="pat-cols"><div class="pat-edit">
       <section class="card plan-sec">
         <div class="fgrid2"><label class="f"><span>강의에서 말한 모양</span><input class="inp" data-pk="pattern" value="${esc(d.pattern || "")}" list="pat-names" placeholder="예: 박스권 돌파, W상승"></label>
           <label class="f"><span>강의 출처</span><input class="inp" data-pk="src" value="${esc(d.src || "")}" placeholder="예: 2강 1:23:40, 4강 QNA, 9/14 매매일지"></label></div>
@@ -2486,13 +2577,13 @@ function renderPat(soft) {
           <input type="file" id="pat-file" accept="image/*" multiple hidden></div>
       </section>
       <section class="card plan-sec"><label class="f"><span>배운 점 · 다음에 볼 것</span><textarea class="inp" data-pk="learn" rows="2" placeholder="예: 박스 하단을 깨지 않고 거래대금이 다시 붙을 때가 진짜 돌파였다">${esc(d.learn || "")}</textarea></label></section>
-    </div>`;
+    </div><div id="pat-lec">${lecturePanel(d.pattern)}</div></div>`;
   fillImages(box); autosizeAll(box);
   const back = async () => { await flushPat(); patUi.sel = ""; patUi.draft = null; renderPat(); window.scrollTo(0, 0); };
   $("#pat-back").onclick = back;
   $("#pat-del").onclick = async () => { if (saved && !await confirmBox("삭제", "이 정리를 지울까요? 사진도 같이 지워져요.")) return; clearTimeout(patUi.timer);
     try { if (saved) await api.deleteMemo(d.id); state.pats = state.pats.filter(p => p.id !== d.id); try { await api.removeImages((d.photos || []).map(x => x.asset)); } catch {} patUi.sel = ""; patUi.draft = null; renderPat(); } catch (err) { toast(errMsg(err)); } };
-  box.querySelectorAll("[data-pk]").forEach(el => el.oninput = () => { d[el.dataset.pk] = el.value; if (el.tagName === "TEXTAREA") autosize(el); queuePat(); });
+  box.querySelectorAll("[data-pk]").forEach(el => el.oninput = () => { d[el.dataset.pk] = el.value; if (el.tagName === "TEXTAREA") autosize(el); if (el.dataset.pk === "pattern") { const l = $("#pat-lec"); if (l) l.innerHTML = lecturePanel(d.pattern); } queuePat(); });
   box.querySelectorAll("[data-pptitle]").forEach(el => el.oninput = () => { d.photos[+el.dataset.pptitle].title = el.value; queuePat(); });
   box.querySelectorAll("[data-ppnote]").forEach(el => el.oninput = () => { d.photos[+el.dataset.ppnote].note = el.value; autosize(el); queuePat(); });
   box.querySelectorAll("article.photo[data-pp]").forEach(a => { const ph = d.photos[+a.dataset.pp]; ph.marks = ph.marks || []; bindMarks(a.querySelector("img"), a.querySelector("svg.mk"), ph.marks); });
