@@ -555,7 +555,9 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
 .draw-txt{position:absolute;z-index:2;min-width:120px;font:700 16px "IBM Plex Sans KR","Malgun Gothic",sans-serif;padding:0;margin:0;border-radius:4px;border:0;outline:2px dashed #86B4F2;outline-offset:3px;color:#fff;line-height:1.25;resize:none;overflow:hidden;white-space:pre;box-sizing:content-box}
 .draw-bar .sz{padding:3px 8px;gap:6px}
 .draw-bar .sz-lab{font-size:12px;color:#97A2B3;font-weight:600;white-space:nowrap;padding:0 4px}
-.draw-bar .sz input[type=range]{width:120px;accent-color:#86B4F2}
+.draw-bar .sz input[type=number]{width:58px;height:28px;border:1px solid rgba(255,255,255,.25);border-radius:6px;background:#0B0E13;color:#E6EBF2;text-align:center;font:600 13px var(--font-num,monospace);-moz-appearance:textfield}
+.draw-bar .sz input[type=number]::-webkit-inner-spin-button,.draw-bar .sz input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.draw-bar .sz button{min-width:26px;padding:0 6px;font-size:15px}
 .draw-bar .sz-val{min-width:26px;font-size:12px;color:#E6EBF2;text-align:right}
 .draw-bar .grp.dim{opacity:.45}
 .draw-bar button:disabled{opacity:.4;cursor:default}
@@ -3552,7 +3554,7 @@ function drawEditor(photo, onDone) {
   w.innerHTML = `<div class="draw-bar">
       <div class="grp" data-g="tool">${TOOLS.map(([v,l]) => `<button type="button" data-tool="${v}" aria-pressed="${v===tool}">${l}</button>`).join("")}</div>
       <div class="grp" data-g="color">${MK_COLORS.map(([n,c]) => `<button type="button" class="sw" data-color="${c}" aria-pressed="${c===color}" title="${n}" aria-label="${n}" style="background:${c}"></button>`).join("")}</div>
-      <div class="grp sz"><span class="sz-lab" id="dr-szlab">굵기</span><input type="range" id="dr-sz" aria-label="굵기"><span class="sz-val num" id="dr-szval"></span></div>
+      <div class="grp sz"><span class="sz-lab" id="dr-szlab">굵기</span><button type="button" data-a="sz-" title="작게">−</button><input type="number" id="dr-sz" inputmode="numeric" aria-label="굵기"><button type="button" data-a="sz+" title="크게">+</button><span class="sz-val num" id="dr-szval" hidden></span></div>
       <div class="grp" data-g="bg" id="dr-bg"><span class="sz-lab">글씨 배경</span>${MK_BG.map(([n,c]) => `<button type="button" data-bg="${c}" aria-pressed="${c===bgV}">${n}</button>`).join("")}</div>
       <div class="grp"><button type="button" data-a="del" title="고른 것 지우기 (Delete)">고른 것 삭제</button><button type="button" data-a="undo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button><button type="button" data-a="clear">전체 지우기</button></div>
       <span class="grow"></span>
@@ -3595,7 +3597,7 @@ function drawEditor(photo, onDone) {
   fillImages(w);
   const ptRaw = e => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
   const pt = e => ptRaw(e).map(v => Math.min(1, Math.max(0, v)));
-  const fitTxt = () => { if (!txt) return; const el = txt.el, r = svg.getBoundingClientRect(); el.style.fontSize = (txt.fs * r.width) + "px"; el.style.color = txt.c; el.style.background = txt.bg || "rgba(11,14,19,.55)"; el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; el.style.width = "auto"; el.style.width = Math.max(120, el.scrollWidth + 8) + "px"; };
+  const fitTxt = () => { if (!txt) return; const el = txt.el, r = svg.getBoundingClientRect(); el.style.fontSize = (txt.fs * r.width) + "px"; el.style.color = txt.c; el.style.background = txt.bg || "rgba(11,14,19,.55)"; el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; const fpx = txt.fs * r.width; el.style.width = Math.max(120, ...mkLines(el.value || el.placeholder.slice(0, 8)).map(l => mkTextW(l, fpx))) + fpx * 0.8 + "px"; };
   const openText = (x, y, k) => {
     const r = svg.getBoundingClientRect(), m = k != null ? marks[k] : null, el = document.createElement("textarea");
     el.className = "draw-txt"; el.rows = 1; el.placeholder = "글씨 입력 (줄바꿈 Enter · 끝 Ctrl+Enter)";
@@ -3682,13 +3684,16 @@ function drawEditor(photo, onDone) {
   };
   svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
   let szBefore = null;
-  szIn.addEventListener("input", () => {
-    const v = +szIn.value; szVal.textContent = v;
+  const applySz = v => {
     if (txt) { txt.fs = v * MK_FS_STEP; fontV = v; fitTxt(); return; }
     const t = target();
     if (t) { if (szBefore == null) szBefore = snap(); if (t.t === "text") { t.fs = r4(v * MK_FS_STEP); fontV = v; } else { t.w = r4(v * MK_W_STEP); strokeV = v; } paint(); }
     else if (isTextCtx()) fontV = v; else strokeV = v;
-  });
+  };
+  const clampSz = v => Math.min(+szIn.max, Math.max(+szIn.min, Math.round(v)));
+  szIn.addEventListener("input", () => { const v = +szIn.value; if (szIn.value === "" || !isFinite(v) || v < +szIn.min) return; applySz(clampSz(v)); });
+  szIn.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); szIn.blur(); } });
+  szIn.addEventListener("blur", () => { const v = +szIn.value; szIn.value = clampSz(isFinite(v) && szIn.value !== "" ? v : (isTextCtx() ? fontV : strokeV)); applySz(+szIn.value); });
   szIn.addEventListener("change", () => { if (szBefore != null) { pushHist(szBefore); szBefore = null; } if (txt) txt.el.focus(); });
   const undo = () => { if (txt) return; if (hist.length) { marks = JSON.parse(hist.pop()); sel = -1; paint(); syncBar(); } };
   const delSel = () => { if (sel < 0 || txt) return; const before = snap(); marks.splice(sel, 1); sel = -1; pushHist(before); paint(); syncBar(); };
@@ -3719,6 +3724,7 @@ function drawEditor(photo, onDone) {
       else bgV = v;
       syncBar();
     }
+    if (b.dataset.a === "sz-" || b.dataset.a === "sz+") { const v = clampSz(+szIn.value + (b.dataset.a === "sz+" ? 1 : -1)); szIn.value = v; if (szBefore == null && target()) szBefore = snap(); applySz(v); if (szBefore != null) { pushHist(szBefore); szBefore = null; } if (txt) txt.el.focus(); }
     if (b.dataset.a === "del") delSel();
     if (b.dataset.a === "undo") undo();
     if (b.dataset.a === "clear" && marks.length && await confirmBox("전체 지우기", "이 사진에 그린 것을 모두 지울까요?", "지우기")) { hist.push(snap()); marks = []; sel = -1; paint(); syncBar(); }
