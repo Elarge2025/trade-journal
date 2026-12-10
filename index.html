@@ -552,7 +552,17 @@ textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
 .draw-stage .mk-wrap img{width:auto;max-width:100%;max-height:calc(100vh - 140px);user-select:none;-webkit-user-drag:none}
 .draw-stage svg.mk{pointer-events:auto;touch-action:none;cursor:crosshair}
 .draw-stage svg.mk.erase{cursor:pointer}
-.draw-txt{position:absolute;z-index:2;min-width:120px;font:700 16px var(--font-body);padding:4px 6px;border-radius:6px;border:2px solid #86B4F2;background:rgba(11,14,19,.85);color:#fff;line-height:1.3}
+.draw-txt{position:absolute;z-index:2;min-width:120px;font:700 16px "IBM Plex Sans KR","Malgun Gothic",sans-serif;padding:0;margin:0;border-radius:4px;border:0;outline:2px dashed #86B4F2;outline-offset:3px;color:#fff;line-height:1.25;resize:none;overflow:hidden;white-space:pre;box-sizing:content-box}
+.draw-bar .sz{padding:3px 8px;gap:6px}
+.draw-bar .sz-lab{font-size:12px;color:#97A2B3;font-weight:600;white-space:nowrap;padding:0 4px}
+.draw-bar .sz input[type=range]{width:120px;accent-color:#86B4F2}
+.draw-bar .sz-val{min-width:26px;font-size:12px;color:#E6EBF2;text-align:right}
+.draw-bar .grp.dim{opacity:.45}
+.draw-bar button:disabled{opacity:.4;cursor:default}
+.draw-stage svg.mk.selmode{cursor:default}
+.draw-stage svg.mk.selmode [data-k]{cursor:move}
+.draw-stage svg.mk.erase [data-k]{cursor:pointer}
+.draw-stage svg.mk [data-h]{cursor:nwse-resize}
 .draw-hint{font-size:12px;color:#97A2B3;padding:0 16px 10px;text-align:center}
 
 .icon-btn{border:0;background:transparent;cursor:pointer;color:var(--muted);padding:4px 6px;border-radius:6px;font-size:13px}
@@ -3469,11 +3479,20 @@ document.addEventListener("paste", e => {
 
 /* ---- 사진 위 그림 ---- */
 const MK_COLORS = [["빨강","#FF3B30"],["파랑","#2F7BFF"],["노랑","#FFD60A"],["초록","#30D158"],["흰색","#FFFFFF"],["검정","#111111"]];
-const MK_WIDTH = { 1: 0.0025, 2: 0.0042, 3: 0.007 };
-const MK_FONT = { 1: 0.022, 2: 0.03, 3: 0.044 };
+const MK_BG = [["없음",""],["어둡게","rgba(0,0,0,0.62)"],["밝게","rgba(255,255,255,0.88)"]];
+const MK_W_STEP = 0.0012, MK_FS_STEP = 0.001;
 const r4 = v => Math.round(v * 10000) / 10000;
+const mkLines = s => String(s || "").split("\n");
+const mkTextW = (line, fs) => [...line].reduce((a, ch) => a + (ch.charCodeAt(0) >= 0x2e80 ? 0.95 : ch === " " ? 0.3 : 0.6), 0) * fs;
+// 글씨 상자 크기 (px). 정적 화면·PDF·편집기가 같은 계산을 써서 배경 상자와 손잡이가 어디서나 같게 나와요
+function mkTextBox(m, W, H) {
+  const fs = (m.fs || 0.03) * W, ls = mkLines(m.s), lh = fs * 1.25, pad = fs * 0.3;
+  const w = Math.max(fs * 0.6, ...ls.map(l => mkTextW(l, fs))), h = fs + lh * (ls.length - 1);
+  return { x: m.x1 * W - pad, y: m.y1 * H - pad, w: w + 2 * pad, h: h + 2 * pad, fs, lh, ls };
+}
 function marksSvg(marks, W, H, hit) {
   return (marks || []).map((m, k) => {
+    if (!m) return "";
     const c = okColor(m.c) ? m.c : "#FF3B30", sw = (m.w || 0.004) * W;
     const X = v => v * W, Y = v => v * H;
     const hw = hit ? `stroke="transparent" stroke-width="${Math.max(sw, 0.018 * W)}" fill="none"` : "";
@@ -3486,16 +3505,20 @@ function marksSvg(marks, W, H, hit) {
     } else if (m.t === "line" || m.t === "arrow") {
       const x1 = X(m.x1), y1 = Y(m.y1), x2 = X(m.x2), y2 = Y(m.y2);
       shape = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-linecap="round" ATTR/>`;
-      if (m.t === "arrow" && !hit) {
-        const a = Math.atan2(y2 - y1, x2 - x1), L = Math.max(sw * 4.5, 0.018 * W), sp = 0.45;
+      if (m.t === "arrow") {
+        const a = Math.atan2(y2 - y1, x2 - x1), L = Math.max(sw * 4.5, 0.012 * W), sp = 0.45;
         const p1 = [x2 - L * Math.cos(a - sp), y2 - L * Math.sin(a - sp)], p2 = [x2 - L * Math.cos(a + sp), y2 - L * Math.sin(a + sp)];
         shape += `<polygon points="${x2},${y2} ${p1} ${p2}" fill="${c}" stroke="${c}" stroke-width="${sw}" stroke-linejoin="round"/>`;
       }
     } else if (m.t === "pen") {
       shape = `<polyline points="${(m.pts || []).map(([x, y]) => X(x) + "," + Y(y)).join(" ")}" stroke-linecap="round" stroke-linejoin="round" ATTR/>`;
     } else if (m.t === "text") {
-      const fs = (m.fs || 0.03) * W, dark = ["#111111", "#2F7BFF"].includes(m.c);
-      return `<text data-k="${k}" x="${X(m.x1)}" y="${Y(m.y1)}" font-size="${fs}" font-weight="700" font-family="IBM Plex Sans KR, Malgun Gothic, sans-serif" dominant-baseline="hanging" fill="${c}" stroke="${dark ? "#FFFFFF" : "#000000"}" stroke-width="${fs * 0.14}" paint-order="stroke" stroke-linejoin="round">${esc(m.s)}</text>`;
+      const b = mkTextBox(m, W, H), fs = b.fs, dark = ["#111111", "#2F7BFF"].includes(m.c), bg = m.bg && okColor(m.bg) ? m.bg : "";
+      const box = bg ? `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${fs * 0.22}" fill="${bg}"/>` : "";
+      const outline = bg ? "" : `stroke="${dark ? "#FFFFFF" : "#000000"}" stroke-width="${fs * 0.14}" paint-order="stroke" stroke-linejoin="round"`;
+      const tsp = b.ls.map((l, i) => `<tspan x="${X(m.x1)}" dy="${i ? b.lh : 0}">${esc(l) || " "}</tspan>`).join("");
+      const hb = hit ? `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>` : "";
+      return `<g data-k="${k}">${box}<text x="${X(m.x1)}" y="${Y(m.y1)}" font-size="${fs}" font-weight="700" font-family="IBM Plex Sans KR, Malgun Gothic, sans-serif" dominant-baseline="hanging" fill="${c}" ${outline}>${tsp}</text>${hb}</g>`;
     }
     const vis = shape.replace(/ATTR/g, `fill="none" stroke="${c}" stroke-width="${sw}"`);
     return hit ? `<g data-k="${k}">${vis}${shape.replace(/ATTR/g, hw).replace(/<polygon[^>]*>/g, "")}</g>` : vis;
@@ -3506,79 +3529,203 @@ function bindMarks(img, svg, marks) {
   const go = () => { if (!img.naturalWidth) return; svg.setAttribute("viewBox", `0 0 ${img.naturalWidth} ${img.naturalHeight}`); svg.innerHTML = marksSvg(marks, img.naturalWidth, img.naturalHeight); };
   img.addEventListener("load", go); if (img.complete) go();
 }
+// 그린 것의 테두리 상자 (0~1 비율)
+function mkBounds(m, W, H) {
+  if (m.t === "text") { const b = mkTextBox(m, W, H); return { x0: b.x / W, y0: b.y / H, x1: (b.x + b.w) / W, y1: (b.y + b.h) / H }; }
+  if (m.t === "pen") { const xs = (m.pts || []).map(p => p[0]), ys = (m.pts || []).map(p => p[1]); return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }; }
+  return { x0: Math.min(m.x1, m.x2), y0: Math.min(m.y1, m.y2), x1: Math.max(m.x1, m.x2), y1: Math.max(m.y1, m.y2) };
+}
+// 손잡이: 네모·동그라미는 네 모서리, 화살표·선은 양 끝, 펜은 테두리 네 모서리, 글씨는 오른쪽 아래 하나(크기)
+function mkHandles(m, W, H) {
+  if (m.t === "line" || m.t === "arrow") return [["x1y1", m.x1, m.y1], ["x2y2", m.x2, m.y2]];
+  if (m.t === "rect" || m.t === "ellipse") return [["x1y1", m.x1, m.y1], ["x2y1", m.x2, m.y1], ["x1y2", m.x1, m.y2], ["x2y2", m.x2, m.y2]];
+  const b = mkBounds(m, W, H);
+  if (m.t === "text") return [["fs", b.x1, b.y1]];
+  return [["tl", b.x0, b.y0], ["tr", b.x1, b.y0], ["bl", b.x0, b.y1], ["br", b.x1, b.y1]];
+}
 function drawEditor(photo, onDone) {
   let marks = JSON.parse(JSON.stringify(photo.marks || []));
-  let tool = "rect", color = "#FF3B30", size = 2, cur = null, W = 0, H = 0;
+  let tool = "rect", color = "#FF3B30", strokeV = 4, fontV = 30, bgV = "", cur = null, W = 0, H = 0, sel = -1, drag = null, lastDown = null;
+  const hist = [], snap = () => JSON.stringify(marks), pushHist = before => { if (before !== snap()) { hist.push(before); if (hist.length > 80) hist.shift(); } };
   const w = document.createElement("div"); w.className = "draw"; w.setAttribute("role", "dialog"); w.setAttribute("aria-label", "사진에 그리기");
-  const TOOLS = [["rect","□ 네모"],["ellipse","○ 동그라미"],["arrow","↗ 화살표"],["line","─ 선"],["pen","✎ 펜"],["text","T 글씨"],["erase","지우개"]];
+  const TOOLS = [["select","↖ 선택·이동"],["rect","□ 네모"],["ellipse","○ 동그라미"],["arrow","↗ 화살표"],["line","─ 선"],["pen","✎ 펜"],["text","T 글씨"],["erase","지우개"]];
   w.innerHTML = `<div class="draw-bar">
       <div class="grp" data-g="tool">${TOOLS.map(([v,l]) => `<button type="button" data-tool="${v}" aria-pressed="${v===tool}">${l}</button>`).join("")}</div>
       <div class="grp" data-g="color">${MK_COLORS.map(([n,c]) => `<button type="button" class="sw" data-color="${c}" aria-pressed="${c===color}" title="${n}" aria-label="${n}" style="background:${c}"></button>`).join("")}</div>
-      <div class="grp" data-g="size">${[[1,"얇게"],[2,"보통"],[3,"굵게"]].map(([v,l]) => `<button type="button" data-size="${v}" aria-pressed="${v===size}">${l}</button>`).join("")}</div>
-      <div class="grp"><button type="button" data-a="undo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button><button type="button" data-a="clear">전체 지우기</button></div>
+      <div class="grp sz"><span class="sz-lab" id="dr-szlab">굵기</span><input type="range" id="dr-sz" aria-label="굵기"><span class="sz-val num" id="dr-szval"></span></div>
+      <div class="grp" data-g="bg" id="dr-bg"><span class="sz-lab">글씨 배경</span>${MK_BG.map(([n,c]) => `<button type="button" data-bg="${c}" aria-pressed="${c===bgV}">${n}</button>`).join("")}</div>
+      <div class="grp"><button type="button" data-a="del" title="고른 것 지우기 (Delete)">고른 것 삭제</button><button type="button" data-a="undo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button><button type="button" data-a="clear">전체 지우기</button></div>
       <span class="grow"></span>
       <button type="button" data-a="cancel">취소</button><button type="button" class="done" data-a="done">완료</button></div>
     <div class="draw-stage"><span class="mk-wrap"><img data-path="${esc(photo.asset)}" alt="${esc(photo.title)}" draggable="false"><svg class="mk"></svg></span></div>
-    <div class="draw-hint">끌어서 그리고, 글씨는 원하는 곳을 눌러 입력해요. 완료 후 복기 창의 <b>저장</b>을 눌러야 반영돼요.</div>`;
+    <div class="draw-hint">그린 것을 누르면 파란 손잡이가 생겨요. 끌어서 옮기고, 손잡이를 끌면 크기·방향이 바뀌어요. 글씨는 두 번 누르면 고칠 수 있고, 줄바꿈은 Enter · 입력 끝은 Ctrl+Enter나 바깥 누르기. 완료 후 복기 창의 <b>저장</b>을 눌러야 반영돼요.</div>`;
   document.body.appendChild(w);
   const img = w.querySelector("img"), svg = w.querySelector("svg.mk"), wrap = w.querySelector(".mk-wrap");
-  const paint = () => { if (!W) return; svg.innerHTML = marksSvg(cur ? [...marks, cur] : marks, W, H, tool === "erase"); svg.classList.toggle("erase", tool === "erase"); };
+  const szIn = w.querySelector("#dr-sz"), szLab = w.querySelector("#dr-szlab"), szVal = w.querySelector("#dr-szval");
+  let txt = null;
+  const target = () => txt ? null : (sel >= 0 ? marks[sel] : null);
+  const isTextCtx = () => txt ? true : target() ? target().t === "text" : tool === "text";
+  const pressed = (g, attr, v) => w.querySelectorAll(`[data-g="${g}"] button`).forEach(b => b.setAttribute("aria-pressed", String(b.dataset[attr]) === String(v)));
+  const syncBar = () => {
+    const t = target(), tx = isTextCtx();
+    szLab.textContent = tx ? "글씨 크기" : "굵기"; szIn.setAttribute("aria-label", szLab.textContent);
+    szIn.min = tx ? 8 : 1; szIn.max = tx ? 160 : 30; szIn.step = 1;
+    const v = txt ? Math.round(txt.fs / MK_FS_STEP) : t ? (tx ? Math.round((t.fs || 0.03) / MK_FS_STEP) : Math.round((t.w || 0.004) / MK_W_STEP)) : (tx ? fontV : strokeV);
+    szIn.value = v; szVal.textContent = v;
+    const c = txt ? txt.c : t ? t.c : color; pressed("color", "color", c);
+    const bg = txt ? txt.bg : t && t.t === "text" ? (t.bg || "") : bgV;
+    w.querySelectorAll("#dr-bg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.bg === bg)));
+    w.querySelector("#dr-bg").classList.toggle("dim", !tx);
+    w.querySelector('[data-a="del"]').disabled = !t;
+  };
+  const paint = () => {
+    if (!W) return;
+    const list = marks.map((m, i) => (txt && i === txt.k) ? null : m);
+    let out = marksSvg(cur ? [...list, cur] : list, W, H, true);
+    const s = target();
+    if (s && tool !== "erase" && !cur) {
+      const r = svg.getBoundingClientRect(), px = W / (r.width || W), hs = 13 * px, b = mkBounds(s, W, H);
+      if (s.t !== "line" && s.t !== "arrow") out += `<rect class="mk-selbox" x="${b.x0 * W}" y="${b.y0 * H}" width="${(b.x1 - b.x0) * W}" height="${(b.y1 - b.y0) * H}" fill="none" stroke="#2F7BFF" stroke-width="${1.5 * px}" stroke-dasharray="${5 * px} ${4 * px}" pointer-events="none"/>`;
+      out += mkHandles(s, W, H).map(([id, x, y]) => `<rect data-h="${id}" x="${x * W - hs / 2}" y="${y * H - hs / 2}" width="${hs}" height="${hs}" rx="${hs * 0.25}" fill="#FFFFFF" stroke="#2F7BFF" stroke-width="${2 * px}"/>`).join("");
+    }
+    svg.innerHTML = out;
+    svg.classList.toggle("erase", tool === "erase"); svg.classList.toggle("selmode", tool === "select");
+  };
   img.addEventListener("load", () => { W = img.naturalWidth; H = img.naturalHeight; svg.setAttribute("viewBox", `0 0 ${W} ${H}`); paint(); });
   fillImages(w);
-  const pt = e => { const r = svg.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
-  const pressed = (g, attr, v) => w.querySelectorAll(`[data-g="${g}"] button`).forEach(b => b.setAttribute("aria-pressed", String(b.dataset[attr]) === String(v)));
-  let txt = null;
+  const ptRaw = e => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  const pt = e => ptRaw(e).map(v => Math.min(1, Math.max(0, v)));
+  const fitTxt = () => { if (!txt) return; const el = txt.el, r = svg.getBoundingClientRect(); el.style.fontSize = (txt.fs * r.width) + "px"; el.style.color = txt.c; el.style.background = txt.bg || "rgba(11,14,19,.55)"; el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; el.style.width = "auto"; el.style.width = Math.max(120, el.scrollWidth + 8) + "px"; };
+  const openText = (x, y, k) => {
+    const r = svg.getBoundingClientRect(), m = k != null ? marks[k] : null, el = document.createElement("textarea");
+    el.className = "draw-txt"; el.rows = 1; el.placeholder = "글씨 입력 (줄바꿈 Enter · 끝 Ctrl+Enter)";
+    el.value = m ? m.s : "";
+    el.style.left = (x * r.width) + "px"; el.style.top = (y * r.height) + "px";
+    wrap.appendChild(el);
+    txt = { el, x, y, k: k ?? -1, c: m ? m.c : color, fs: m ? (m.fs || 0.03) : fontV * MK_FS_STEP, bg: m ? (m.bg || "") : bgV };
+    sel = -1; fitTxt(); paint(); syncBar();
+    el.addEventListener("input", fitTxt);
+    el.addEventListener("keydown", ev => {
+      if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); commitText(); }
+      if (ev.key === "Escape") { ev.stopPropagation(); el.remove(); txt = null; paint(); syncBar(); }
+    });
+    const fo = () => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }; fo(); setTimeout(fo, 0);
+  };
   const commitText = () => {
-    if (!txt) return; const v = txt.el.value.trim();
-    if (v) marks.push({ t: "text", x1: r4(txt.x), y1: r4(txt.y), s: v.slice(0, 200), c: color, fs: MK_FONT[size] });
-    txt.el.remove(); txt = null; paint();
+    if (!txt) return; const t = txt; txt = null; t.el.remove();
+    const v = t.el.value.replace(/\s+$/, "").slice(0, 600), before = snap();
+    if (t.k >= 0) {
+      if (v) { Object.assign(marks[t.k], { s: v, c: t.c, fs: r4(t.fs), bg: t.bg }); sel = t.k; } else { marks.splice(t.k, 1); sel = -1; }
+    } else if (v) { marks.push({ t: "text", x1: r4(t.x), y1: r4(t.y), s: v, c: t.c, fs: r4(t.fs), bg: t.bg }); sel = marks.length - 1; }
+    pushHist(before); paint(); syncBar();
+  };
+  const moveMark = (m, o, dx, dy) => {
+    if (m.t === "pen") m.pts = o.pts.map(([x, y]) => [r4(x + dx), r4(y + dy)]);
+    else { m.x1 = r4(o.x1 + dx); m.y1 = r4(o.y1 + dy); if (o.x2 != null) { m.x2 = r4(o.x2 + dx); m.y2 = r4(o.y2 + dy); } }
+  };
+  const resizeMark = (m, o, id, x, y) => {
+    if (id === "fs") {
+      const b = mkTextBox(o, W, H), rx = (x * W - b.x) / b.w, ry = (y * H - b.y) / b.h;
+      m.fs = r4(Math.min(0.25, Math.max(0.006, (o.fs || 0.03) * Math.max(0.05, Math.max(rx, ry)))));
+      return;
+    }
+    if (m.t === "pen") {
+      const b = mkBounds(o, W, H), L = id.includes("l"), T = id.includes("t");
+      const ax = L ? b.x1 : b.x0, ay = T ? b.y1 : b.y0, cx = L ? b.x0 : b.x1, cy = T ? b.y0 : b.y1;
+      const sx = (x - ax) / ((cx - ax) || 1e-6), sy = (y - ay) / ((cy - ay) || 1e-6);
+      m.pts = o.pts.map(([px, py]) => [r4(ax + (px - ax) * sx), r4(ay + (py - ay) * sy)]);
+      return;
+    }
+    m[id.slice(0, 2)] = r4(x); m[id.slice(2)] = r4(y);
   };
   svg.addEventListener("pointerdown", e => {
     if (!W) return; e.preventDefault();
     if (txt) { commitText(); return; }
-    const [x, y] = pt(e);
-    if (tool === "erase") { const g = e.target.closest("[data-k]"); if (g) { marks.splice(+g.dataset.k, 1); paint(); } return; }
-    if (tool === "text") {
-      const r = svg.getBoundingClientRect(), el = document.createElement("input");
-      el.className = "draw-txt"; el.placeholder = "글씨 입력 후 Enter";
-      el.style.left = (x * r.width) + "px"; el.style.top = (y * r.height) + "px"; el.style.color = color;
-      wrap.appendChild(el); txt = { el, x, y };
-      el.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); commitText(); } if (ev.key === "Escape") { ev.stopPropagation(); el.remove(); txt = null; } });
-      setTimeout(() => el.focus(), 0); return;
+    const [x, y] = pt(e), raw = ptRaw(e);
+    const h = e.target.closest("[data-h]");
+    if (h && sel >= 0) { svg.setPointerCapture(e.pointerId); drag = { mode: "h", id: h.dataset.h, o: JSON.parse(JSON.stringify(marks[sel])), before: snap() }; return; }
+    const g = e.target.closest("[data-k]"), k = g ? +g.dataset.k : -1;
+    if (tool === "erase") { if (k >= 0) { const before = snap(); marks.splice(k, 1); sel = -1; pushHist(before); paint(); syncBar(); } return; }
+    if (k >= 0 && (tool === "select" || k === sel || (tool === "text" && marks[k].t === "text"))) {
+      const dbl = lastDown && lastDown.k === k && Date.now() - lastDown.t < 400; lastDown = { k, t: Date.now() };
+      if (marks[k].t === "text" && (tool === "text" || dbl)) { openText(marks[k].x1, marks[k].y1, k); return; }
+      sel = k; svg.setPointerCapture(e.pointerId);
+      drag = { mode: "m", s: raw, o: JSON.parse(JSON.stringify(marks[k])), before: snap() }; paint(); syncBar(); return;
     }
+    lastDown = null;
+    if (tool === "select") { sel = -1; paint(); syncBar(); return; }
+    if (tool === "text") { openText(x, y, null); return; }
+    sel = -1; syncBar();
     svg.setPointerCapture(e.pointerId);
-    cur = tool === "pen" ? { t: "pen", pts: [[r4(x), r4(y)]], c: color, w: MK_WIDTH[size] } : { t: tool, x1: r4(x), y1: r4(y), x2: r4(x), y2: r4(y), c: color, w: MK_WIDTH[size] };
+    const sw = r4(strokeV * MK_W_STEP);
+    cur = tool === "pen" ? { t: "pen", pts: [[r4(x), r4(y)]], c: color, w: sw } : { t: tool, x1: r4(x), y1: r4(y), x2: r4(x), y2: r4(y), c: color, w: sw };
     paint();
   });
   svg.addEventListener("pointermove", e => {
+    if (drag && sel >= 0) {
+      const m = marks[sel];
+      if (drag.mode === "m") { const [x, y] = ptRaw(e); moveMark(m, drag.o, x - drag.s[0], y - drag.s[1]); }
+      else { const [x, y] = pt(e); resizeMark(m, drag.o, drag.id, x, y); if (drag.id === "fs") syncBar(); }
+      paint(); return;
+    }
     if (!cur) return; const [x, y] = pt(e);
     if (cur.t === "pen") { const l = cur.pts[cur.pts.length - 1]; if (Math.hypot(x - l[0], y - l[1]) > 0.002) cur.pts.push([r4(x), r4(y)]); }
     else { cur.x2 = r4(x); cur.y2 = r4(y); }
     paint();
   });
   const end = () => {
+    if (drag) { pushHist(drag.before); drag = null; paint(); syncBar(); return; }
     if (!cur) return;
     const big = cur.t === "pen" ? cur.pts.length > 1 : Math.hypot(cur.x2 - cur.x1, cur.y2 - cur.y1) > 0.008;
-    if (big) marks.push(cur); cur = null; paint();
+    if (big) { hist.push(snap()); marks.push(cur); sel = marks.length - 1; }
+    cur = null; paint(); syncBar();
   };
   svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
-  const close = () => { w.remove(); document.removeEventListener("keydown", key, true); };
+  let szBefore = null;
+  szIn.addEventListener("input", () => {
+    const v = +szIn.value; szVal.textContent = v;
+    if (txt) { txt.fs = v * MK_FS_STEP; fontV = v; fitTxt(); return; }
+    const t = target();
+    if (t) { if (szBefore == null) szBefore = snap(); if (t.t === "text") { t.fs = r4(v * MK_FS_STEP); fontV = v; } else { t.w = r4(v * MK_W_STEP); strokeV = v; } paint(); }
+    else if (isTextCtx()) fontV = v; else strokeV = v;
+  });
+  szIn.addEventListener("change", () => { if (szBefore != null) { pushHist(szBefore); szBefore = null; } if (txt) txt.el.focus(); });
+  const undo = () => { if (txt) return; if (hist.length) { marks = JSON.parse(hist.pop()); sel = -1; paint(); syncBar(); } };
+  const delSel = () => { if (sel < 0 || txt) return; const before = snap(); marks.splice(sel, 1); sel = -1; pushHist(before); paint(); syncBar(); };
+  const close = () => { w.remove(); document.removeEventListener("keydown", key, true); window.removeEventListener("resize", onRs); };
+  const onRs = () => { paint(); fitTxt(); };
+  window.addEventListener("resize", onRs);
   const key = e => {
-    if (txt) return;
-    if (e.key === "Escape") { e.stopPropagation(); close(); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); marks.pop(); paint(); }
+    if (txt || e.target === szIn) return;
+    if (e.key === "Escape") { e.stopPropagation(); if (sel >= 0) { sel = -1; paint(); syncBar(); } else close(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
+    if ((e.key === "Delete" || e.key === "Backspace") && sel >= 0) { e.preventDefault(); delSel(); }
   };
   document.addEventListener("keydown", key, true);
+  w.querySelector(".draw-bar").addEventListener("mousedown", e => { if (txt && e.target.closest("button")) e.preventDefault(); });
   w.querySelector(".draw-bar").addEventListener("click", async e => {
     const b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.tool) { commitText(); tool = b.dataset.tool; pressed("tool", "tool", tool); paint(); }
-    if (b.dataset.color) { color = b.dataset.color; pressed("color", "color", color); if (txt) txt.el.style.color = color; }
-    if (b.dataset.size) { size = +b.dataset.size; pressed("size", "size", size); }
-    if (b.dataset.a === "undo") { marks.pop(); paint(); }
-    if (b.dataset.a === "clear" && marks.length && await confirmBox("전체 지우기", "이 사진에 그린 것을 모두 지울까요?", "지우기")) { marks = []; paint(); }
+    if (b.dataset.tool) { commitText(); tool = b.dataset.tool; if (tool === "erase") sel = -1; pressed("tool", "tool", tool); paint(); syncBar(); }
+    if (b.dataset.color) {
+      color = b.dataset.color;
+      if (txt) { txt.c = color; fitTxt(); txt.el.focus(); }
+      else if (target()) { const before = snap(); target().c = color; pushHist(before); paint(); }
+      syncBar();
+    }
+    if (b.dataset.bg != null) {
+      const v = b.dataset.bg;
+      if (txt) { txt.bg = v; bgV = v; fitTxt(); txt.el.focus(); }
+      else if (target() && target().t === "text") { const before = snap(); target().bg = v; bgV = v; pushHist(before); paint(); }
+      else bgV = v;
+      syncBar();
+    }
+    if (b.dataset.a === "del") delSel();
+    if (b.dataset.a === "undo") undo();
+    if (b.dataset.a === "clear" && marks.length && await confirmBox("전체 지우기", "이 사진에 그린 것을 모두 지울까요?", "지우기")) { hist.push(snap()); marks = []; sel = -1; paint(); syncBar(); }
     if (b.dataset.a === "cancel") close();
-    if (b.dataset.a === "done") { commitText(); photo.marks = marks; close(); onDone && onDone(); toast("그림을 넣었어요. 저장을 눌러 주세요"); }
+    if (b.dataset.a === "done") { commitText(); photo.marks = marks.filter(Boolean); close(); onDone && onDone(); toast("그림을 넣었어요. 저장을 눌러 주세요"); }
   });
+  syncBar();
 }
 // 높이를 잠깐 auto로 줄였다 늘리면 브라우저가 화면을 커서 쪽으로 끌어내리므로, 바깥 스크롤 위치를 기억했다가 되돌림
 function keepScroll(el, fn) {
